@@ -1,1 +1,99 @@
-a
+Request for Exceptional Access to Claude for the BI Sector
+9 December 2026 (revised) · Lolita Borova
+Prepared by: Head of Business Intelligence, Strategy, Planning & Controlling Department, Finance Division
+Decision makers: CFO (sponsor); CIO, Head of Digital Division; Head of IT Security. Escalation, if needed: CEO; OTP Group
+Classification: Internal, 9 December 2026
+1. Executive summary
+The BI Sector requests approval to use Claude (Anthropic) for 12 months, for nine named staff. The proposal is a Claude Team subscription with 3 Premium and 3 Standard seats, at a fixed USD 4,320 excluding VAT, plus Claude's Free plan for 3 further staff, for general, non-confidential use only. This is about USD 40 per user per month across the nine users.
+•	Need: BI's data models, reports and security layer are large bodies of interdependent code, and the project load is rising (Section 3).
+•	Gap: the free Copilot Chat (Basic) cannot support this work, and neither a paid Microsoft 365 Copilot license nor GitHub Copilot closes the gap (Section 4).
+•	Evidence: Claude ranks first for DAX and on the Vals Index of business tasks, and Microsoft has built it into Microsoft 365 Copilot (Section 5).
+•	Safeguards: only code and metadata are used, never customer data, and only in the bank's Team organization; Anthropic may not train models on the bank's content; the BI team reviews every output (Section 7, Annex B).
+2. Decision requested
+Under the exception provision of the bank's AI usage rules, a non-standard AI platform may be opened with the approval of the senior line manager, the Head of Digital Division and the Head of IT Security. The CFO, the CIO as Head of Digital Division, and the Head of IT Security are therefore asked to approve:
+1.	Subscription: a 12-month Claude Team subscription for six named BI users (3 Premium and 3 Standard seats), billed annually at USD 4,320 excluding VAT, and the Free plan for three further named BI users, for non-confidential use only (Section 6).
+2.	Before access: IT Security completes a short vendor check and connects the Team organization's sign-in to the bank's Microsoft accounts, and all nine users sign the usage rules in Annex B.
+3.	During the year: reviews after months 3, 6 and 9, and a renewal decision in month 12 (Section 8).
+3. The BI Sector’s case: an operational necessity
+BI's workload is growing faster than the team's capacity. The sector builds and maintains the bank's reporting stack end to end: SQL Server and Oracle data models with history tables, the stored procedures behind complex SSRS reports, the dynamic row-level security layer, and Power BI semantic models. All of it is interdependent code (SQL, RDL, TMDL and PBIR).
+The 2026–2027 portfolio, to be delivered by the current team, adds to this load: CBS Phase 2, the new card processor, online banking, AMLA/AFC data points, management reporting for the Board and business divisions, the Report Catalogue across 6+ domains, and the Data Governance project. Claude would support the team in four types of work that recur across these projects:
+•	Analysis of large code bases. Stored procedures and views in SQL Server and Oracle, SSIS packages, SSRS report definitions (RDL) and Power BI models (TMDL, PBIR) all depend on one another, and those dependencies are traced by hand. Impact analysis can take longer than the change itself. A missed dependency shows up as a broken report after release, and senior developers spend their time tracing code instead of delivering new work.
+•	Complex logic. Historization, point-in-time logic and reports with many parameters and dynamic filters all run on layered procedures. Every change must be re-tested across periods and parameter combinations and reconciled to source systems. This often takes several cycles, and each one delays other requests. An edge case that slips through becomes a wrong figure in management reporting.
+•	Security and performance. The dynamic row-level security layer is metadata-driven and shared by many reports. One wrong mapping can expose data outside a user's scope, which is a confidentiality incident. As transaction-level fact tables grow, reports slow down. Tuning them without changing a single figure takes repeated runs and output comparisons, and slow reports bring complaints that pull the team away from planned work. Complex procedures and queries must stay within processing windows as data volumes grow, and an optimized version must return the same results.
+•	Technical documentation. Data governance and the Report Catalogue require models, procedures, reports, lineage and business definitions to be documented and kept current.
+Expected benefit. Faster delivery and higher quality: less time for analysis and preparation, broader testing, earlier detection of issues, and documentation produced with the work. The reviews in Section 8 measure these effects.
+Accountability stays with the BI team. Claude supports the team's work; it does not replace the team's expertise, judgment or responsibility. Every decision, deliverable and commitment remains with BI staff, and the team reviews and tests every output under the bank's change management before use. The sector does not depend on the tool: without it, the same work continues with current methods, only more slowly.
+4. Copilot options, and why they would not close the gap
+BI staff have Copilot Chat (Basic), the free chat included with Microsoft 365. It works mainly with web data and offers no Copilot in Word, Excel or PowerPoint (Microsoft Learn).
+Option for nine users	12 months (USD)	Claude models	Agent that works with our code
+Copilot Chat (Basic), today	0	No: only Auto, Quick response and Think deeper (our tenant, 4 Dec 2026)	No
+Microsoft 365 Copilot license	About 3,240 (TechTarget), plus usage-based Cowork (Microsoft)
+Claude Sonnet 5.5, only if IT enables Anthropic as a sub-processor (MC1483844)
+No
+GitHub Copilot Business	2,052, plus per-token charges beyond the included usage	Yes, billed per token beyond the included usage	Agent mode; Claude agent in public preview
+Claude Team, proposed	4,320, fixed (6 seats, plus 3 users on the Free plan)	Claude Opus, Sonnet and Haiku (Pricing)
+Yes: Claude Code
+
+GitHub Copilot costs less per seat, but its included usage is USD 19 per user per month, pooled, and further use is billed per token, such as USD 20 per million output tokens for Claude Opus 5.5 (GitHub plans; GitHub pricing). Its Claude agent is in public preview; it requires a GitHub organization and is not available on GitHub's on-premises server (GitHub plans).
+Copilot inside Power BI needs Fabric F2+ or Premium P1+ capacity and limits prompts to 10,000 characters (Microsoft Learn). Microsoft's Power BI Modeling MCP server, which edits models as code, needs a developer agent such as GitHub Copilot or Claude Code (Microsoft Learn; GitHub).
+5. Why Claude: independent evidence
+Every point links to its source.
+•	Adopted by Microsoft. Anthropic is a Microsoft sub-processor (Microsoft Learn); Claude Opus 5.5 runs in Word, Excel, PowerPoint, Chat, Cowork and Copilot Studio (Microsoft, 22 Sep 2026); and Microsoft has invested in Anthropic (Microsoft, 18 Nov 2025).
+•	First for DAX. Claude Opus 5.5 leads DAXBench, 94 DAX tasks on real Power BI models, with 97.32%, narrowly ahead of OpenAI and Google (DAXBench, 4 Dec 2026).
+•	First in business benchmarks. Claude Fable 5.2 (70.06%) and Claude Sonnet 5.5 (69.45%) hold first and second place on the Vals Index, ahead of Google's Gemini 4 Neon (69.23%); the index scores finance, coding, legal and tax tasks (Vals AI, 3 Dec 2026).
+•	Developers' choice. Claude Code is the most used AI coding agent (66%, against 59% for GitHub Copilot) in Stack Overflow's 2026 survey of more than 30,000 developers (Stack Overflow).
+•	Proven in finance. NBIM, which manages Norway's sovereign wealth fund, chose Claude after evaluating several models and reports about 20% weekly time saved per employee (Claude customer story). Barclays is extending Claude across the bank, with security controls and human oversight, and expects half of its developers to use Claude Code by the end of 2026 (Anthropic, 1 Oct 2026).
+6. Proposal and cost
+The cost is fixed for the year: extra usage credits stay switched off, so there are no usage charges.
+Seat type	Users	Per seat per month, billed annually (USD)	12 months (USD)
+Premium, with 5 times the usage of Standard	3 model and data developers	100	3,600
+Standard	3: Head of BI, analysts and data governance	20	720
+Free plan, outside the Team organization	3: further BI staff, for general, non-confidential use only	0	0
+Total	9		4,320
+
+•	Every Team seat includes Claude Opus, Sonnet and Haiku, Claude Code and Cowork; the Free plan has lower usage limits, Sonnet and Haiku only, and no Claude Code (Pricing).
+•	Annual billing saves USD 1,080 against monthly billing (USD 5,400).
+•	If IT Security prefers all nine users inside the Team organization, the three Free plan users can move to Standard seats at any time, at USD 720 a year for all three, charged pro rata for the remaining months (Billing).
+7. Security and data protection
+The bank's content remains its own and is never used for training; the Team plan's remaining gaps are covered by bank controls.
+Area	Safeguard
+Contract	Anthropic may not train models on Customer Content. The bank keeps its inputs, owns the outputs, and its content is treated as its Confidential Information (Commercial Terms). Feedback sharing (“Rate chats”) stays switched off (Privacy Center).
+
+Data protection	A Data Processing Addendum with Standard Contractual Clauses is part of the terms, with Anthropic acting as processor (DPA; Processor role).
+
+Retention	Deleted chats leave Anthropic's systems within 30 days (Retention). Covered Models, whose data is kept for at least 30 days for safety review, are used only with IT Security approval (Covered Models).
+
+Certifications	ISO 27001:2022, ISO/IEC 42001:2023 for AI management, and SOC 2 Type I and Type II (Certifications).
+
+Access and cost control	Single sign-on, central administration and billing, admin control of connectors, usage analytics and spending caps (Pricing).
+
+Free plan users	The Free plan is an individual plan under Anthropic's Consumer Terms, outside the bank's Team organization, so the contract terms above do not cover it (Consumer Terms). Its three users therefore enter no bank code, metadata or other bank information, use it only for general questions and public documentation, and keep the model training setting switched off (Privacy Center).
+
+
+Known gaps and how we cover them. Audit logs, SCIM provisioning, custom data retention, the Compliance API and network-level access control are Enterprise features (Pricing). We cover them with nine named users, the code-and-metadata rule, bank content only in the Team organization, an access review by IT Security every three months, and the option to move to Enterprise if IT Security requires it.
+Threat context. AI-enabled cyberattacks are a risk for every bank, whether or not it uses AI tools itself. This request opens no new path to production systems or customer data: Claude never receives customer data, production access or credentials, and every output is reviewed and tested before deployment (Annex B, rules 3 to 5).
+Regulation. No personal data is in scope beyond users' work identities, in line with Law 124/2024. Internal development assistance is not a high-risk use under the EU AI Act, whose Annex III lists uses such as credit scoring (AI Act). Albania is a supported country for Claude (Anthropic).
+8. Twelve-month plan and governance
+ 
+Each review measures:
+•	Delivery time for comparable development work: at least 20% shorter than before.
+•	Quality: fewer defects found in UAT than before.
+•	Documentation: new models, procedures and reports documented at delivery.
+•	Security: no incidents or breaches of the usage rules.
+If the results do not justify renewal, the subscription ends at month 12. All code and documentation remain in the bank's own environment, so delivered work is unaffected. The results also give the bank a tested basis for assessing similar requests from other units.
+Annex A. Sources
+Sources were accessed on 4–9 December 2026. Vendor terms and prices change and should be rechecked before purchase.
+•	Microsoft: Microsoft Learn: Copilot Chat overview, Anthropic models in Microsoft Online Services, Copilot for Power BI, Power BI MCP servers; MC1483844, 30 Sep 2026; More Models, One Copilot, 22 Sep 2026; Copilot Cowork is now generally available, 16 Jun 2026; Microsoft, NVIDIA and Anthropic partnerships, 18 Nov 2025; microsoft/powerbi-modeling-mcp, GitHub; Microsoft 365 Copilot pricing and licensing, TechTarget, April 2026.
+•	GitHub: Plans for GitHub Copilot and How model pricing works, GitHub Docs.
+•	Anthropic: Commercial Terms of Service; Consumer Terms of Service; Pricing; Supported countries; Privacy Center: model training, model improvement settings, data retention; Help Center: Data Processing Addendum, Anthropic as processor, Covered Models, Certifications, Team plan billing.
+•	Independent and regulatory: DAXBench, updated 4 Dec 2026; Vals Index, Vals AI, updated 3 Dec 2026; 2026 Developer Survey results, Stack Overflow, 6 Oct 2026; NBIM customer story, Anthropic; Barclays scales Claude, Anthropic, 1 Oct 2026; EU AI Act, Annex III.
+Annex B. Usage rules
+Every user signs these rules before receiving access; they are reviewed at each three-monthly review.
+1.	Authorized access only. Bank work is done only in the bank's Claude Team organization, signed in with the bank account; personal accounts are never used for bank work. The three Free plan users use Claude only for general questions and public documentation: they enter no bank code, metadata or other bank information, connect no bank accounts or systems, and keep the model training setting switched off.
+2.	Permitted content. Code (DAX, SQL, Power Query M, Python); model, report and package definitions (TMDL, PBIR, RDL, SSIS); technical metadata such as table and column names; anonymized or synthetic samples; and public documentation.
+3.	Prohibited content. Data identifying customers, accounts or employees; balances or transactions of named clients; passwords, keys or connection strings; banking-secrecy, unpublished financial or supervisory information; Board materials.
+4.	Development environments only. Claude Code works on development copies and project repositories, with read-only access to non-production databases, and never holds production credentials.
+5.	Human review. The author and a peer review and test every output before deployment, under the bank's change management; code is validated by running it, not by reading it alone.
+6.	Settings stay locked. Feedback ratings, connectors and extra usage credits stay switched off unless IT Security approves them.
+7.	Models. Claude Opus 5.5 and Sonnet 5.5 are the standard models; Covered Models need IT Security approval.
+8.	Incidents and housekeeping. Any suspected exposure of prohibited content is reported to IT Security the same day and chats no longer needed are deleted.
