@@ -20,8 +20,7 @@
       Klienti_Aktiv_Daily                                NON_INDIVIDUALS      @rpt_date (optional)
     Risk to Inactivate Customers
       DataSet1                                           RISK_INACTIVE        @eomDate
-      EomDate: stays a query in the RDL (dbo.retail_pro_vsb_clients_his_flex
-               + ref.Date, dates only, not the secured view)
+      EomDate (end-of-month date list)                   LIST_EOM_DATE        -
 
   Every dataset also passes @SsrsUserName = =User!UserID.
   Audit: one sec.access_log row per report run, written by the report's first
@@ -54,7 +53,7 @@ BEGIN
     SET NOCOUNT ON;
 
     IF @Report IS NULL OR @Report NOT IN ('NON_RETAIL_ACTIVE', 'NON_RETAIL_INACTIVE', 'RETAIL_ACTIVE', 'RETAIL_INACTIVE', 'JUNIOR_REGION',
-                                          'PREMIUM_REGION', 'JUNIOR_BRANCH', 'PREMIUM_BRANCH', 'NON_INDIVIDUALS', 'RISK_INACTIVE', 'LIST_RPT_DATE')
+                                          'PREMIUM_REGION', 'JUNIOR_BRANCH', 'PREMIUM_BRANCH', 'NON_INDIVIDUALS', 'RISK_INACTIVE', 'LIST_RPT_DATE', 'LIST_EOM_DATE')
         THROW 60080, 'rep.usp_rpt_active_clients: unknown @Report value.', 1;
 
     -- One audit row per report run: only each report's first dataset writes it.
@@ -954,6 +953,24 @@ BEGIN
         OPTION (RECOMPILE);
         RETURN;
     END;
+
+    /*-- LIST_EOM_DATE: Risk to Inactivate Customers / dataset EomDate (end-of-month date list) --*/
+    IF @Report = 'LIST_EOM_DATE'
+    BEGIN
+        SELECT distinct
+
+        f.rpt_date AS EOMDate
+
+        FROM [dbo].[retail_pro_vsb_clients_his_flex] f
+
+        inner join [ref].[Date] d on d.DateId = f.rpt_date
+
+        WHERE d.IsEoMWorkDay = 1
+
+        ORDER BY f.rpt_date DESC
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
 END;
 GO
 
@@ -976,6 +993,7 @@ EXEC rep.usp_rpt_active_clients @Report = 'PREMIUM_REGION',      @date = @d,    
 EXEC rep.usp_rpt_active_clients @Report = 'JUNIOR_BRANCH',       @date = @d,     @SsrsUserName = @me;
 EXEC rep.usp_rpt_active_clients @Report = 'PREMIUM_BRANCH',      @date = @d,     @SsrsUserName = @me;
 EXEC rep.usp_rpt_active_clients @Report = 'NON_INDIVIDUALS',     @rpt_date = @d, @SsrsUserName = @me;   -- one day; leave @rpt_date out for every date
+EXEC rep.usp_rpt_active_clients @Report = 'LIST_EOM_DATE',       @SsrsUserName = @me;
 EXEC rep.usp_rpt_active_clients @Report = 'RISK_INACTIVE',       @eomDate = @eom, @SsrsUserName = @me;
 SELECT TOP (10) * FROM sec.access_log WHERE report_code = 'RPT_CACT' ORDER BY log_id DESC;   -- 5 new rows
 */
