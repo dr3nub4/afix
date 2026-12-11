@@ -1,7 +1,7 @@
 USE [DataHub]
 GO
 
-/****** Object:  StoredProcedure [rep].[usp_rpt_active_clients]    Script Date: 12/11/2026 11:03:38 ******/
+/****** Object:  StoredProcedure [rep].[usp_rpt_active_clients]    Script Date: 12/11/2026 15:55:24 ******/
 SET ANSI_NULLS ON
 GO
 
@@ -10,7 +10,9 @@ GO
 
 
 
-CREATE OR ALTER   PROCEDURE [rep].[usp_rpt_active_clients]
+
+
+CREATE OR ALTER       PROCEDURE [rep].[usp_rpt_active_clients]
     @Report         VARCHAR(30),                 -- see the list above
     @rpt_date       DATE           = NULL,       -- Active / Inactive reports; Non Individuals (optional)
     @date           DATE           = NULL,       -- Junior Premium Dashboard
@@ -609,22 +611,22 @@ BEGIN
         FilteredClients AS (
             SELECT
                 a.nrp,
-                a.rpt_date,
-                br.RegionId,
-                br.Region,
-                a.dega_code,
-                br.branchID
+                a.rpt_date
+
+		,CASE b.record_status
+			WHEN 'C' THEN b.transferred_branch_code
+			ELSE b.branch_code
+		 END AS DEGA_CODE
+		,CASE b.record_status
+			WHEN 'C' THEN b.region_code
+			ELSE b.region_code
+		 END AS RegionId
+		,CASE b.record_status
+			WHEN 'C' THEN b.region_name
+			ELSE b.region_name
+		 END AS Region
             FROM  [rpt].[vw_daily_active_clients_Secured] a
-            LEFT JOIN ref.branches b on b.branch_code = a.dega_code and b.is_current = 1
-
-
-            LEFT JOIN  [ref].[BranchesClosed] clos
-                ON clos.closed_branch_code = a.dega_code COLLATE SQL_Latin1_General_CP1_CI_AS
-            LEFT JOIN  [ref].[DimBranches] br
-                ON br.BranchId = COALESCE(
-                    clos.transferred_branch_code,
-                    a.dega_code COLLATE SQL_Latin1_General_CP1_CI_AS
-                )
+            LEFT JOIN ref.branches b on b.branch_code = a.DEGA_CODE and b.is_current = 1 and b.branch_code not in ('000', '999')
             WHERE a.F_RETAIL_CLIENT = 1
               AND a.F_KLIENTI_AKTIV_INDIVID = 1
               AND a.mosha BETWEEN 0 AND 29
@@ -645,7 +647,7 @@ BEGIN
 
         SELECT
             CAST(YEAR(rd.EOY_date) AS NVARCHAR) AS year,
-            br.Region,
+            br.region_name as Region,
 
             ISNULL(a.eoy_stock, 0) AS eoy_stock,
             ISNULL(a.previous_stock, 0) AS previous_stock,
@@ -656,11 +658,11 @@ BEGIN
 
         FROM RefDates rd
         CROSS JOIN (
-            SELECT DISTINCT RegionId, Region
-            FROM  [ref].[DimBranches]
+            SELECT DISTINCT region_code, region_name
+            FROM  [ref].branches  where  branch_code not in ('000', '999')
         ) br
         LEFT JOIN Agg a
-            ON br.RegionId = a.RegionId
+            ON br.region_code = a.RegionId
         OPTION (RECOMPILE);
         RETURN;
     END;
@@ -691,19 +693,21 @@ BEGIN
         FilteredClients AS (
             SELECT
                 a.nrp,
-                a.rpt_date,
-                br.RegionId,
-                br.Region,
-                a.dega_code,
-                br.branchID
+                a.rpt_date
+		,CASE b.record_status
+			WHEN 'C' THEN b.transferred_branch_code
+			ELSE b.branch_code
+		 END AS DEGA_CODE
+		,CASE b.record_status
+			WHEN 'C' THEN b.region_code
+			ELSE b.region_code
+		 END AS RegionId
+		,CASE b.record_status
+			WHEN 'C' THEN b.region_name
+			ELSE b.region_name
+		 END AS Region
             FROM  [rpt].[vw_daily_active_clients_Secured] a
-            LEFT JOIN  [ref].[BranchesClosed] clos
-                ON clos.closed_branch_code = a.dega_code COLLATE SQL_Latin1_General_CP1_CI_AS
-            LEFT JOIN  [ref].[DimBranches] br
-                ON br.BranchId = COALESCE(
-                    clos.transferred_branch_code,
-                    a.dega_code COLLATE SQL_Latin1_General_CP1_CI_AS
-                )
+            LEFT JOIN ref.branches b on b.branch_code = a.DEGA_CODE and b.is_current = 1 and b.branch_code not in ('000', '999')
             WHERE a.F_RETAIL_CLIENT = 1
               AND a.F_KLIENTI_AKTIV_INDIVID = 1
               AND a.OTP_CLIENT_BUSINESS_SEGMENT_CODE = '9'
@@ -724,7 +728,7 @@ BEGIN
 
         SELECT
             CAST(YEAR(rd.EOY_date) AS NVARCHAR) AS year,
-            br.Region,
+            br.region_name as Region,
 
             ISNULL(a.eoy_stock, 0) AS eoy_stock,
             ISNULL(a.previous_stock, 0) AS previous_stock,
@@ -735,12 +739,12 @@ BEGIN
 
         FROM RefDates rd
         CROSS JOIN (
-            SELECT DISTINCT RegionId, Region
-            FROM  [ref].[DimBranches]
+            SELECT DISTINCT region_code, region_name
+            FROM  [ref].branches  where  branch_code not in ('000', '999')
         ) br
         LEFT JOIN Agg a
-            ON br.RegionId = a.RegionId
-            order by Region desc
+            ON br.region_code = a.RegionId
+            order by region_name desc
         OPTION (RECOMPILE);
         RETURN;
     END;
@@ -768,20 +772,24 @@ BEGIN
             SELECT
                 a.nrp,
                 a.rpt_date,
-                br.BranchId,
-                COALESCE(clos.closed_branch, a.branch_name COLLATE SQL_Latin1_General_CP1_CI_AS) AS branch_name
+			CASE b.record_status
+			WHEN 'C' THEN b.transferred_branch_code
+			ELSE b.branch_code
+		 END AS BranchId
+		,CASE b.record_status
+			WHEN 'C' THEN b.branch_name
+			ELSE b.branch_name
+		 END AS branch_name
             FROM  [rpt].[vw_daily_active_clients_Secured] a
-            LEFT JOIN  [ref].[BranchesClosed] clos
-                ON clos.closed_branch_code = a.dega_code COLLATE SQL_Latin1_General_CP1_CI_AS
-            LEFT JOIN  [ref].[DimBranches] br
-                ON br.BranchId = COALESCE(clos.transferred_branch_code, a.dega_code COLLATE SQL_Latin1_General_CP1_CI_AS)
+            LEFT JOIN ref.branches b on b.branch_code = a.DEGA_CODE and b.is_current = 1 and b.branch_code not in ('000', '999')
+
             WHERE a.F_RETAIL_CLIENT = 1
               AND a.F_KLIENTI_AKTIV_INDIVID = 1
               AND a.mosha BETWEEN 0 AND 29
         )
         SELECT
             CAST(YEAR(rd.EOY_date) AS NVARCHAR) AS year,
-            COALESCE(fc.branch_name, br.Branch) AS branch,
+            COALESCE(fc.branch_name, br.branch_name) AS branch,
             ISNULL(SUM(CASE WHEN fc.rpt_date = rd.EOY_date THEN 1 END),0) AS eoy_stock,
             ISNULL(SUM(CASE WHEN fc.rpt_date = rd.prev_EOM_Date THEN 1 END),0) AS previous_stock,
             ISNULL(SUM(CASE WHEN fc.rpt_date = rd.curr_date THEN 1 END),0) AS current_stock,
@@ -790,10 +798,10 @@ BEGIN
             ISNULL(SUM(CASE WHEN fc.rpt_date = rd.curr_date THEN 1 END),0)
               - ISNULL(SUM(CASE WHEN fc.rpt_date = rd.EOY_date THEN 1 END),0) AS growth_eoy
         FROM RefDates rd
-        CROSS JOIN (SELECT DISTINCT BranchId, Branch FROM  [ref].[DimBranches]) br
+        CROSS JOIN (SELECT DISTINCT branch_code, branch_name FROM  [ref].branches  where  branch_code not in ('000', '999')) br
         LEFT JOIN FilteredClients fc
-            ON fc.BranchId COLLATE SQL_Latin1_General_CP1_CI_AS = br.BranchId
-        GROUP BY COALESCE(fc.branch_name, br.Branch), rd.EOY_date
+            ON fc.BranchId = br.branch_code
+        GROUP BY COALESCE(fc.branch_name, br.branch_name), rd.EOY_date
         OPTION (RECOMPILE);
         RETURN;
     END;
@@ -821,20 +829,23 @@ BEGIN
             SELECT
                 a.nrp,
                 a.rpt_date,
-                br.BranchId,
-                COALESCE(clos.closed_branch, a.branch_name COLLATE SQL_Latin1_General_CP1_CI_AS) AS branch_name
+			CASE b.record_status
+			WHEN 'C' THEN b.transferred_branch_code
+			ELSE b.branch_code
+		 END AS BranchId
+		,CASE b.record_status
+			WHEN 'C' THEN b.branch_name
+			ELSE b.branch_name
+		 END AS branch_name
             FROM  [rpt].[vw_daily_active_clients_Secured] a
-            LEFT JOIN  [ref].[BranchesClosed] clos
-                ON clos.closed_branch_code = a.dega_code COLLATE SQL_Latin1_General_CP1_CI_AS
-            LEFT JOIN  [ref].[DimBranches] br
-                ON br.BranchId = COALESCE(clos.transferred_branch_code, a.dega_code COLLATE SQL_Latin1_General_CP1_CI_AS)
+            LEFT JOIN ref.branches b on b.branch_code = a.DEGA_CODE and b.is_current = 1 and b.branch_code not in ('000', '999')
             WHERE a.F_RETAIL_CLIENT = 1
               AND a.F_KLIENTI_AKTIV_INDIVID = 1
               AND a.OTP_CLIENT_BUSINESS_SEGMENT_CODE='9'
         )
         SELECT
             CAST(YEAR(rd.EOY_date) AS NVARCHAR) AS year,
-            COALESCE(fc.branch_name, br.Branch) AS branch,
+            COALESCE(fc.branch_name, br.branch_name) AS branch,
             ISNULL(SUM(CASE WHEN fc.rpt_date = rd.EOY_date THEN 1 END),0) AS eoy_stock,
             ISNULL(SUM(CASE WHEN fc.rpt_date = rd.prev_EOM_Date THEN 1 END),0) AS previous_stock,
             ISNULL(SUM(CASE WHEN fc.rpt_date = rd.curr_date THEN 1 END),0) AS current_stock,
@@ -843,10 +854,10 @@ BEGIN
             ISNULL(SUM(CASE WHEN fc.rpt_date = rd.curr_date THEN 1 END),0)
               - ISNULL(SUM(CASE WHEN fc.rpt_date = rd.EOY_date THEN 1 END),0) AS growth_eoy
         FROM RefDates rd
-        CROSS JOIN (SELECT DISTINCT BranchId, Branch FROM  [ref].[DimBranches]) br
+        CROSS JOIN (SELECT DISTINCT branch_code, branch_name FROM  [ref].branches where  branch_code not in ('000', '999')) br 
         LEFT JOIN FilteredClients fc
-            ON fc.BranchId COLLATE SQL_Latin1_General_CP1_CI_AS = br.BranchId
-        GROUP BY COALESCE(fc.branch_name, br.Branch), rd.EOY_date
+            ON fc.BranchId  = br.branch_code
+        GROUP BY COALESCE(fc.branch_name, br.branch_name), rd.EOY_date
         OPTION (RECOMPILE);
         RETURN;
     END;
