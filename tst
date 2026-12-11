@@ -28,3 +28,25 @@ Resolved scope values	PORTFOLIO_SCOPE	AS_BKAM_ANY	36	BJ000323,BJ000324,BJ000429,
 
 section	customer_class_code	customer_count
 Customer classes referenced	CC_BUSINESS	27931
+
+
+///////////////////////////////////////////////////////////////////////////
+
+select dc.customer_key, dc.customer_id, dc.client_id_type, 
+dmc.OBA_MAINCLIENT_TYPE_CODE, dmc.OBA_MAINCLIENT_TYPE,
+dmc.OBA_CLIENT_TYPE_CODE, dmc.OBA_CLIENT_TYPE,
+dc.crm_managing_id, dc.effective_from, dc.effective_to
+from rep.dim_customer dc
+join ref.DimMappClient dmc on dmc.id = dc.client_id_type
+where customer_id = '036027189'
+
+customer_key	customer_id	client_id_type	OBA_MAINCLIENT_TYPE_CODE	OBA_MAINCLIENT_TYPE	OBA_CLIENT_TYPE_CODE	OBA_CLIENT_TYPE	crm_managing_id	effective_from	effective_to
+941158	036027189	C4110202	101	Retail	1002	Pro&Vsb	BJ002114	2026-02-17	2026-11-18
+1288504	036027189	C4110202	101	Retail	1002	Pro&Vsb	BJ002114	2026-11-19	2026-11-20
+2305364	036027189	C4110202	101	Retail	1002	Pro&Vsb	BJ002114	2026-11-24	9999-12-31
+
+select * from rep.dim_user where flex_user_code = 'BJ002114'
+
+employee_key	flex_user_code	employee_code	universal_code	first_name	last_name	customer_id	insurance_code	site_code	branch_code	temp_branch_code	division_code	division	department_region_code	department_region	sector_branch_code	sector_branch	unit_code	unit	role_category_code	role_category	role_code	role	position_code	position	employement_date	termination_date	status	creation_user	creation_dt	validation_user	validation_dt	modified_by	modified_dt	mod_auth_user	mod_auth_dt	mod_no	effective_from	effective_to	is_current	load_dts	update_dts	row_hash	update_hash	portfolio_type	record_origin	user_type
+2673	BJ002114	BJ002114	BJ002114	Uarda	Alltari	033777107	I15914056P	62	441	441	1	Retail banking division	29	Blue region	582	Durres vollga branch	-1	NULL	2	Branch staff	6	Crm business	570	Crm business at durres vollga branch	2022-03-21	NULL	Active	BJ002518	2026-08-31	BJ003012	2026-08-31	BJ002518	2026-09-30	BJ003012	2026-09-30	64	2022-03-21	2026-11-13	0	2026-09-15 16:36:12	2026-11-17 04:30:10	0x39E2041B4AA7EF2D780C66FFC9E3B16344620C5902DA6EA962C474A3A7687468	-1096334724	BCRM	LIVE	B
+3898	BJ002114	BJ002114	BJ002114	Uarda	Alltari	033777107	I15914056P	57	001	441	3	Business banking division	12	Mid corporate and leasing department	592	Mid corporate sector, business centers	-1	NULL	3	Ho staff	10	Specialist	1629	Crm mid corporate at mid corporate sector-business centers	2022-03-21	NULL	Active	BJ002518	2026-08-31	BJ003012	2026-08-31	NULL	NULL	NULL	NULL	64	2026-11-16	9999-12-31	1	2026-11-17 04:30:10	NULL	0xFBE914564105684C6E26D46F4F269B412544CBFA260ABCF991FBA4F1EE1FE905	-1136298329	BKAM	LIVE	H
