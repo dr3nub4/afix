@@ -1,1 +1,2 @@
 v
+https://eur05.safelinks.protection.outlook.com/?url=https%3A%2F%2Fclaude.ai%2Fmagic-link%23357c87a5914d88986020e368e4a49e70%3Ac2VyeGhpby5zdWxhQG90cGJhbmsuYWw%3D&data=05%7C02%7Cserxhio.sula%40otpbank.al%7C7baf00f8068741caa59808df5a86a65b%7C0a8a44cb09724f1f9d5c96b01a17f15f%7C0%7C0%7C639329206529644270%7CUnknown%7CTWFpbGZsb3d8eyJFbXB0eU1hcGkiOnRydWUsIlYiOiIwLjAuMDAwMCIsIlAiOiJXaW4zMiIsIkFOIjoiTWFpbCIsIldUIjoyfQ%3D%3D%7C0%7C%7C%7C&sdata=PQviOComLZdF5snyBJAPCkH68sUcCL2gAipu5w3G9Js%3D&reserved=0
