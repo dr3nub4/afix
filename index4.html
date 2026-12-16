@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DataHub - Data Architecture</title>
+<style>
+:root{
+  --bg:#08121F; --bg2:#0B1A2B; --panel:#111F31; --panel2:#15263B; --charcoal:#1A222D;
+  --line:#25374D; --line2:#33485F; --text:#E8EEF5; --mute:#93A5BA; --dim:#6F839A;
+  --green:#5DB88C; --green-d:#3E8E69; --green-l:#9BE3BF; --amber:#D9A94E; --slate:#8A9BB0;
+  --cyan:#7FB7C9; --lilac:#A79BDA;
+  --sans:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,"Cascadia Mono","SF Mono",Consolas,Menlo,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;font-size:clamp(14px,.5vw + 8px,21px)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.5;
+  background-image:radial-gradient(1200px 600px at 85% -10%,rgba(93,184,140,.10),transparent 60%),
+  radial-gradient(900px 500px at -10% 30%,rgba(60,100,150,.14),transparent 60%);
+  background-attachment:fixed;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.5;
+  background-image:linear-gradient(rgba(255,255,255,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px,transparent 1px);
+  background-size:56px 56px;mask-image:radial-gradient(ellipse at 50% 30%,#000 20%,transparent 75%);-webkit-mask-image:radial-gradient(ellipse at 50% 30%,#000 20%,transparent 75%)}
+h1,h2,h3,h4,p{margin:0}
+a{color:var(--green-l)}
+button{font:inherit;color:inherit}
+.ico{width:1.6rem;height:1.6rem;fill:none;stroke:var(--green);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.sr{position:absolute;width:0;height:0;overflow:hidden}
+
+/* NAV */
+nav.top{position:fixed;top:0;left:0;right:0;z-index:50;display:flex;align-items:center;gap:1.5rem;padding:.7rem 2.2rem;
+  background:rgba(8,18,31,.78);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.06)}
+.brand{display:flex;align-items:center;gap:.6rem;font-weight:600;letter-spacing:.02em;font-size:.95rem;white-space:nowrap}
+.brand i{width:.55rem;height:.55rem;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green)}
+nav.top ul{display:flex;gap:.3rem;list-style:none;margin:0 0 0 auto;padding:0}
+nav.top a.l{display:block;padding:.4rem .85rem;border-radius:999px;color:var(--mute);text-decoration:none;font-size:.85rem;transition:.2s}
+nav.top a.l:hover{color:var(--text);background:rgba(255,255,255,.05)}
+nav.top a.l.on{color:#fff;background:rgba(93,184,140,.16);box-shadow:inset 0 0 0 1px rgba(93,184,140,.4)}
+.btn{display:inline-flex;align-items:center;gap:.5rem;padding:.5rem 1rem;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.03);
+  color:var(--text);cursor:pointer;font-size:.85rem;transition:.2s}
+.btn:hover{border-color:var(--green);background:rgba(93,184,140,.1)}
+.btn.primary{background:linear-gradient(180deg,#4FAA7E,#3E8E69);border-color:#5DB88C;color:#04140D;font-weight:600}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn[aria-pressed="true"]{border-color:var(--green);background:rgba(93,184,140,.16)}
+.btn:focus-visible,.node:focus-visible{outline:2px solid var(--green-l);outline-offset:2px}
+
+/* SLIDES */
+.slide{position:relative;min-height:100vh;padding:6.2rem 5vw 4rem;display:flex;flex-direction:column;justify-content:center}
+.wrap{width:100%;max-width:112rem;margin:0 auto}
+.eyebrow{font-size:.75rem;letter-spacing:.22em;text-transform:uppercase;color:var(--green);font-weight:600;margin-bottom:.7rem}
+h2.sec{font-size:clamp(1.8rem,2.4vw,2.7rem);font-weight:650;letter-spacing:-.01em;line-height:1.15;max-width:60rem}
+p.lede{color:var(--mute);font-size:1.05rem;max-width:52rem;margin-top:.8rem}
+
+/* HERO */
+#hero h1{font-size:clamp(2.6rem,5vw,5.4rem);font-weight:700;letter-spacing:-.025em;line-height:1.02;
+  background:linear-gradient(180deg,#fff 30%,#a9bdd2);-webkit-background-clip:text;background-clip:text;color:transparent}
+#hero .sub{font-size:clamp(1.05rem,1.5vw,1.6rem);color:var(--mute);margin-top:1.1rem;max-width:46rem}
+#hero .sub b{color:var(--green-l);font-weight:600}
+.strip{display:grid;grid-template-columns:repeat(6,1fr);gap:0;margin-top:3.6rem;position:relative}
+.stop{position:relative;padding:0 .6rem;text-align:center;cursor:pointer;background:none;border:0;color:inherit}
+.stop .sq{margin:0 auto;width:5.2rem;height:5.2rem;border-radius:1.2rem;display:grid;place-items:center;position:relative;
+  background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line2);transition:.25s}
+.stop:hover .sq{border-color:var(--green);transform:translateY(-4px);box-shadow:0 14px 34px -12px rgba(93,184,140,.45)}
+.stop .sq .ico{width:2.2rem;height:2.2rem}
+.stop.logic .sq{border-style:dashed;background:transparent}
+.stop .n{position:absolute;top:-.55rem;left:-.55rem;width:1.5rem;height:1.5rem;border-radius:50%;background:var(--bg2);border:1px solid var(--green);color:var(--green-l);font-size:.72rem;font-weight:700;display:grid;place-items:center}
+.stop h3{margin-top:.9rem;font-size:1.02rem;font-weight:600}
+.stop p{font-size:.82rem;color:var(--mute);margin-top:.15rem}
+.stop .sqltag{display:inline-block;margin-top:.55rem;font-size:.62rem;letter-spacing:.16em;font-weight:700;color:var(--green-l);padding:.15rem .55rem;border-radius:999px;border:1px solid rgba(93,184,140,.45);background:rgba(93,184,140,.1)}
+.stop .sqltag.none{visibility:hidden}
+.stop:not(:last-child)::after{content:"";position:absolute;top:2.55rem;left:calc(50% + 2.9rem);width:calc(100% - 5.8rem);height:2px;
+  background:linear-gradient(90deg,transparent 0,var(--green) 50%,transparent 100%);background-size:200% 100%;opacity:.8;animation:flow 2.4s linear infinite}
+@keyframes flow{from{background-position:200% 0}to{background-position:-100% 0}}
+.hero-note{margin-top:2.2rem;text-align:center;color:var(--dim);font-size:.85rem}
+.hero-actions{display:flex;gap:.8rem;margin-top:2.2rem;flex-wrap:wrap}
+
+/* FLOW */
+.flow-head{display:flex;justify-content:space-between;align-items:flex-end;gap:2rem;flex-wrap:wrap}
+.flow-grid{display:grid;grid-template-columns:minmax(0,1fr) 19rem;gap:1.2rem;margin-top:1.6rem;align-items:stretch}
+.dia-card{background:linear-gradient(180deg,rgba(14,28,45,.9),rgba(10,21,35,.9));border:1px solid var(--line);border-radius:1.3rem;padding:.8rem .8rem .6rem;position:relative}
+.dia-bar{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.4rem .5rem .1rem}
+.dia-bar .sp{flex:1}
+.step-label{font-size:.82rem;color:var(--mute);min-width:11rem}
+svg#dia{width:100%;height:auto;display:block}
+svg#dia text{user-select:none}
+.t-title{font:600 20px var(--sans);fill:#E8EEF5}
+.t-sub{font:16px var(--sans);fill:var(--mute)}
+.t-sm{font:16px var(--sans);fill:#C2CFDD}
+.t-mute{font:italic 15.5px var(--sans);fill:var(--dim)}
+.t-mono{font:15.5px var(--mono);fill:#D5E6DD}
+.t-zone{font:700 26px var(--mono);fill:#F1F6FB}
+.t-lane{font:600 15.5px var(--sans);letter-spacing:.2em;fill:#5F748C}
+.node{cursor:pointer;outline:none}
+.box{fill:var(--panel);stroke:#2B4058;stroke-width:1.4;transition:stroke .2s,filter .2s}
+.z-stg{fill:rgba(150,166,188,.07);stroke:#4B5C72}
+.z-rep{fill:rgba(93,184,140,.08);stroke:#3E8E69}
+.z-ref{fill:rgba(127,183,201,.07);stroke:#5C98AB}
+.b-rect{fill:url(#gSql);stroke:#3A5C7A;stroke-width:1.6;pointer-events:none}
+.logic-r{fill:rgba(255,255,255,.015);stroke:#5DB88C;stroke-dasharray:6 5;stroke-width:1.4}
+.scd-r{fill:rgba(93,184,140,.16);stroke:#5DB88C}
+.node:hover .box,.node.hv .box,.node:focus-visible .box{stroke:#7FE0AE;stroke-width:2}
+.node.selected .box{stroke:#7FE0AE;stroke-width:2.2;filter:url(#glow)}
+.chip-r{fill:rgba(255,255,255,.045);stroke:rgba(255,255,255,.16);stroke-width:1}
+.chip-r.fact{fill:rgba(93,184,140,.24);stroke:#5DB88C}
+.dim{opacity:.3}
+[data-dim]{transition:opacity .3s}
+.edge{fill:none;stroke:#5DB88C;stroke-opacity:.5;stroke-width:2;pointer-events:none}
+.edge.soft{stroke:#7FB7C9;stroke-dasharray:4 4;stroke-opacity:.8;stroke-width:1.6}
+.particle{fill:#A8F0CC;pointer-events:none}
+.nb{fill:#0B1A2B;stroke:#5DB88C;stroke-width:1.2}
+.nbt{font:700 16px var(--sans);fill:#9BE3BF;text-anchor:middle}
+.legend{display:flex;gap:1.1rem;flex-wrap:wrap;padding:.5rem .6rem .3rem;font-size:.78rem;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:.4rem}
+.dot{width:.65rem;height:.65rem;border-radius:50%;display:inline-block;flex:none}
+.dot.impl{background:var(--green)}
+.dot.part{background:conic-gradient(var(--amber) 0 50%,transparent 50% 100%);border:1.5px solid var(--amber)}
+.dot.rec{border:1.5px dashed var(--slate)}
+.dot.obj{border:1.5px solid var(--lilac);box-shadow:inset 0 0 0 2px var(--bg2);background:var(--lilac)}
+.ldash{display:inline-block;width:1.4rem;border-top:2px dashed var(--green)}
+
+/* PANEL */
+#panel{background:linear-gradient(180deg,rgba(21,38,59,.92),rgba(14,28,45,.92));border:1px solid var(--line);border-radius:1.3rem;padding:1.5rem;
+  overflow:auto;max-height:46rem;position:relative}
+#panel .in{animation:pin .35s ease}
+@keyframes pin{from{opacity:0;transform:translateX(10px)}to{opacity:1;transform:none}}
+.ptag{display:inline-block;font-size:.66rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--c,var(--green));
+  padding:.25rem .7rem;border-radius:999px;border:1px solid color-mix(in srgb,var(--c,#5DB88C) 55%,transparent);background:color-mix(in srgb,var(--c,#5DB88C) 12%,transparent)}
+#panel h3{font-size:1.5rem;margin:.8rem 0 .5rem;font-weight:650;letter-spacing:-.01em}
+#panel .role{color:#CFDAE6;font-size:.98rem}
+#panel .value{margin:1.1rem 0;padding:.9rem 1rem;border-left:3px solid var(--green);background:rgba(93,184,140,.07);border-radius:0 .7rem .7rem 0}
+#panel .value b,#panel h4{display:block;font-size:.64rem;letter-spacing:.2em;text-transform:uppercase;color:var(--dim);font-weight:700;margin-bottom:.4rem}
+#panel .value p{color:#D8E3EE;font-size:.93rem}
+#panel h4{margin-top:1.1rem}
+.chips{display:flex;flex-wrap:wrap;gap:.4rem}
+.chip{font:.78rem var(--mono);padding:.28rem .6rem;border-radius:.5rem;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);color:#DCE8E2}
+.chip.fact{background:rgba(93,184,140,.2);border-color:var(--green)}
+.chip.txt{font-family:var(--sans)}
+details{margin-top:1.1rem;font-size:.84rem;color:var(--mute)}
+summary{cursor:pointer;color:var(--dim);font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;font-weight:700}
+details ul{margin:.6rem 0 0;padding-left:1.1rem}
+details li{margin:.25rem 0}
+.more{display:inline-block;margin-top:1.1rem;font-size:.9rem;text-decoration:none;font-weight:600}
+.more:hover{text-decoration:underline}
+.empty{display:flex;flex-direction:column;justify-content:center;height:100%;min-height:20rem;gap:1rem;color:var(--mute)}
+.empty h3{color:var(--text)}
+
+/* SCD */
+.scd-ctl{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin-top:1.6rem}
+.seg{display:flex;border:1px solid var(--line2);border-radius:999px;overflow:hidden}
+.seg button{background:none;border:0;padding:.5rem 1.1rem;cursor:pointer;color:var(--mute);font-size:.86rem;transition:.2s}
+.seg button+button{border-left:1px solid var(--line2)}
+.seg button.on{background:rgba(93,184,140,.2);color:#fff}
+.scd-grid{display:grid;grid-template-columns:1fr 1fr;gap:1.1rem;margin-top:1.2rem}
+.scd{background:linear-gradient(170deg,rgba(21,38,59,.85),rgba(17,31,49,.85));border:1px solid var(--line);border-radius:1.2rem;padding:1.4rem}
+.scd .th{display:flex;align-items:center;gap:.8rem;margin-bottom:.4rem}
+.scd .badge{font-size:.68rem;font-weight:700;letter-spacing:.16em;padding:.25rem .65rem;border-radius:999px;background:rgba(93,184,140,.16);border:1px solid var(--green);color:var(--green-l)}
+.scd h3{font-size:1.2rem}
+.scd .what{color:var(--mute);font-size:.92rem;min-height:2.9rem}
+.tbl{margin-top:1rem;border:1px solid var(--line2);border-radius:.8rem;overflow:hidden;font-size:.9rem;min-height:9.6rem;background:rgba(0,0,0,.18)}
+.tr{display:grid;gap:0;align-items:center;padding:.6rem .9rem;border-top:1px solid var(--line)}
+.tr:first-child{border-top:0}
+.tr.h{background:rgba(255,255,255,.04);font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.g2{grid-template-columns:1fr 1fr}.g4{grid-template-columns:1fr 1.1fr 1.2fr 1.2fr}
+.tr .c{white-space:nowrap}
+.tr.old{opacity:.55}
+.tr.cur{background:rgba(93,184,140,.1)}
+.tr.new{animation:rowin .7s ease}
+@keyframes rowin{from{opacity:0;transform:translateY(-8px);background:rgba(93,184,140,.35)}to{opacity:1}}
+.flash{animation:flash 1s ease}
+@keyframes flash{0%{background:rgba(217,169,78,.5)}100%{background:transparent}}
+.ghost{padding:.5rem .9rem;font-size:.8rem;color:var(--amber);border-top:1px dashed var(--line2)}
+.tagc{font-size:.68rem;padding:.12rem .5rem;border-radius:999px;margin-left:.5rem;border:1px solid var(--green);color:var(--green-l)}
+.ask{margin-top:1.1rem;padding:.8rem 1.1rem;border-radius:.9rem;border:1px dashed var(--line2);color:var(--mute);font-size:.95rem;min-height:3rem;transition:.3s}
+.ask.on{color:var(--text);border-color:var(--green);background:rgba(93,184,140,.07)}
+.ans{margin-top:.8rem;padding:.7rem .9rem;border-radius:.7rem;font-size:.9rem;min-height:3.4rem;border:1px solid transparent}
+.ans.ok{background:rgba(93,184,140,.12);border-color:rgba(93,184,140,.5)}
+.ans.neu{background:rgba(217,169,78,.1);border-color:rgba(217,169,78,.45)}
+.use{margin-top:1rem;font-size:.86rem;color:var(--mute);border-top:1px dashed var(--line2);padding-top:.8rem}
+.use b{color:#D8E3EE}
+.banner{margin-top:1.1rem;padding:.9rem 1.2rem;border-radius:.9rem;background:rgba(93,184,140,.08);border:1px solid rgba(93,184,140,.35);font-size:.93rem;color:#D3E4DB;display:flex;gap:.8rem;align-items:flex-start}
+.banner .ico{margin-top:.1rem}
+.foot-ill{font-size:.78rem;color:var(--dim);margin-top:.6rem}
+
+/* CAPS */
+.caps{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin-top:1.8rem}
+.cc{border-radius:1rem;padding:1.1rem 1.2rem;border:1px solid var(--line2);background:rgba(17,31,49,.7);display:flex;flex-direction:column;gap:.5rem;min-height:10.5rem}
+.cc .st{display:inline-flex;align-items:center;gap:.5rem;font-size:.66rem;letter-spacing:.16em;text-transform:uppercase;font-weight:700}
+.cc h3{font-size:1rem;font-weight:600}
+.cc small{display:block;color:var(--dim);font-weight:400;font-size:.78rem;margin-top:.1rem}
+.cc p{font-size:.85rem;color:var(--mute)}
+.cc.s-impl{border-color:rgba(93,184,140,.65);background:linear-gradient(170deg,rgba(93,184,140,.14),rgba(17,31,49,.7))}
+.cc.s-impl .st{color:var(--green-l)}
+.cc.s-part{border-color:rgba(217,169,78,.6)}.cc.s-part .st{color:var(--amber)}
+.cc.s-rec{border-style:dashed;border-color:#4A5D74}.cc.s-rec .st{color:var(--slate)}
+.cc.s-obj{border-color:rgba(167,155,218,.55)}.cc.s-obj .st{color:var(--lilac)}
+.benefits{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem 1.6rem;margin-top:1.4rem}
+.bf{display:flex;gap:.9rem;padding-top:.9rem;border-top:1px solid var(--line)}
+.bf .k{font:700 .78rem var(--mono);color:var(--green);padding-top:.2rem}
+.bf h3{font-size:1rem;font-weight:600}
+.bf p{font-size:.88rem;color:var(--mute);margin-top:.2rem}
+h3.sub2{margin-top:2.6rem;font-size:1.25rem;font-weight:600}
+footer{margin-top:2.4rem;color:var(--dim);font-size:.78rem;border-top:1px solid var(--line);padding-top:1rem}
+
+/* PRESENT MODE */
+#hud{display:none}
+body.present nav.top{display:none}
+body.present .slide{padding-top:3rem;padding-bottom:3rem}
+body.present #hud{display:flex;position:fixed;right:1.4rem;bottom:1.1rem;z-index:60;align-items:center;gap:.9rem;color:var(--mute);font-size:.8rem;
+  background:rgba(8,18,31,.7);padding:.4rem .9rem;border-radius:999px;border:1px solid var(--line)}
+#hud i{width:.5rem;height:.5rem;border-radius:50%;background:var(--line2)}
+#hud i.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+#hud .dots{display:flex;gap:.35rem}
+body.present #panel{max-height:38rem}
+
+@media (max-width:1180px){
+  .flow-grid{grid-template-columns:1fr}
+  #panel{max-height:none}
+  .caps{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:900px){
+  nav.top ul{display:none}
+  .scd-grid,.benefits{grid-template-columns:1fr}
+  .strip{grid-template-columns:repeat(2,1fr);row-gap:2rem}
+  .stop::after{display:none}
+  .caps{grid-template-columns:1fr}
+  .slide{padding-top:5.5rem}
+}
+
+/* ===== additions: sec, SCD keys, star schema, RLS ===== */
+:root{--sec:#D98CB3;--sec-l:#F2BDD7}
+.slide{scroll-margin-top:0}
+.ldash.sec{border-top:2px dotted var(--sec)}
+.z-sec{fill:rgba(217,140,179,.10);stroke:var(--sec)}
+.edge.sec{stroke:var(--sec);stroke-dasharray:2 6;stroke-linecap:round;stroke-opacity:.95;stroke-width:2.4}
+.edge.bus{stroke:var(--slate);stroke-opacity:.8;stroke-width:2}
+.t-sec{font:15.5px var(--sans);fill:var(--sec-l)}
+.nb.sec{stroke:var(--sec)}
+.stop .sqltag.sec{display:block;width:max-content;margin:.35rem auto 0;color:var(--sec-l);border-color:rgba(217,140,179,.55);background:rgba(217,140,179,.12)}
+.strip{align-items:start}
+
+/* SCD */
+.scd-grid{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}
+.tbl{overflow-x:auto}
+.scd{min-width:0}
+.tr{column-gap:.5rem}
+.tr.h{text-transform:none;letter-spacing:0;font:700 .7rem var(--mono);color:var(--mute)}
+.g4{grid-template-columns:1.2fr 1.1fr 1.1fr .8fr;min-width:25rem}
+.g6{grid-template-columns:1.2fr 1.05fr 1fr 1.15fr 1.1fr .8fr;min-width:36rem;font-size:.86rem}
+.flag{display:inline-grid;place-items:center;min-width:1.5rem;padding:0 .4rem;border-radius:.4rem;font:700 .8rem var(--mono);border:1px solid var(--line2);color:var(--mute)}
+.flag.on{border-color:var(--green);background:rgba(93,184,140,.22);color:var(--green-l)}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin-top:1rem}
+.keys div{border:1px solid var(--line);border-radius:.9rem;padding:.85rem 1rem;font-size:.86rem;color:var(--mute);background:rgba(17,31,49,.6)}
+.keys b{display:block;color:var(--text);margin-bottom:.25rem}
+.keys code{color:var(--green-l);font-size:.9em}
+
+/* STAR */
+.qbar{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-top:1.2rem}
+.qbar>span{font-size:.82rem;color:var(--mute);margin-right:.3rem}
+.star-grid{display:grid;grid-template-columns:minmax(0,1fr) 23rem;gap:1.2rem;margin-top:.9rem;align-items:stretch}
+svg#starSvg{width:100%;height:auto;display:block}
+#starSvg .node .box{fill:#13243A}
+#starSvg .fact .box{fill:#12382F;stroke:var(--green);stroke-width:2.2}
+#starSvg .dimt .box{stroke:#6E8FB3}
+#starSvg .node:hover .box,#starSvg .node:focus-visible .box,#starSvg .node.selected .box{stroke:#B9F5D3;stroke-width:2.6}
+#starSvg .link{fill:none;stroke:#8FD8B2;stroke-width:2;stroke-opacity:.75}
+#starSvg .wip .box{stroke:var(--amber);stroke-width:1.8}
+#starSvg .node.wip{opacity:.6}
+#starSvg .node.wip:hover,#starSvg .node.wip:focus-visible,#starSvg .node.wip.selected,#starSvg .node.wip.hl{opacity:.85}
+#starSvg .wip:hover .box,#starSvg .wip:focus-visible .box,#starSvg .wip.selected .box{stroke:#F2CB7E;stroke-width:2.6}
+#starSvg .node.wip.dim{opacity:.25}
+#starSvg .link.wip{stroke:var(--amber);stroke-opacity:.7}
+#starSvg .hl .link.wip{stroke:#F2CB7E;stroke-opacity:1}
+#starSvg .wip-fk{fill:#E6D3A8}
+#starSvg .hl .link{stroke:#E9FFF3;stroke-width:3.4;stroke-opacity:1}
+#starSvg [data-s]{transition:opacity .3s}
+.t-fk{font:12.5px var(--mono);fill:#E2F3EA}
+.t-card{font:700 12px var(--mono);fill:#9BE3BF}
+.t-badge{font:700 10px var(--sans);letter-spacing:.18em}
+#spanel{background:linear-gradient(180deg,rgba(21,38,59,.92),rgba(14,28,45,.92));border:1px solid var(--line);border-radius:1.3rem;padding:1.4rem;position:relative}
+#spanel .in{animation:pin .35s ease}
+#spanel h3{font:700 1.2rem var(--mono);margin:.8rem 0 .5rem;overflow-wrap:anywhere}
+#spanel h4,.box3 h4{display:block;font-size:.64rem;letter-spacing:.2em;text-transform:uppercase;color:var(--dim);font-weight:700;margin:1rem 0 .4rem}
+#spanel p{font-size:.92rem;color:#CFDAE6}
+#spanel .join{font:.8rem/1.7 var(--mono);background:rgba(0,0,0,.25);border:1px solid var(--line2);border-radius:.6rem;padding:.6rem .7rem;overflow-wrap:anywhere}
+#spanel .warn{margin-top:1rem;font-size:.83rem;color:#E6DCC6;border-left:3px solid var(--amber);padding:.5rem .7rem;background:rgba(217,169,78,.08)}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin-top:1.1rem}
+.box3{border:1px solid var(--line);border-radius:1rem;padding:1rem 1.2rem;background:rgba(17,31,49,.7);font-size:.87rem;color:var(--mute)}
+.box3 h3{font-size:.98rem;color:var(--text);margin-bottom:.35rem}
+.box3.f{border-color:rgba(93,184,140,.6)}.box3.d{border-color:#6E8FB3}
+.box3 ul{margin:0;padding-left:1.1rem}.box3 li{margin:.2rem 0}
+
+/* RLS */
+.rflow{display:flex;align-items:stretch;gap:.35rem;margin-top:1.6rem}
+.rn{flex:1;border:1px solid var(--line2);border-radius:1rem;padding:.9rem .7rem;text-align:center;background:linear-gradient(160deg,var(--panel2),var(--panel))}
+.rn .ico{width:1.8rem;height:1.8rem}
+.rn h3{font-size:.92rem;margin-top:.45rem;line-height:1.25}
+.rn p{font-size:.76rem;color:var(--mute);margin-top:.25rem}
+.rn.sec{border:2px solid var(--sec);background:rgba(217,140,179,.10)}
+.rn.sec .ico{stroke:var(--sec)}
+.rarr{align-self:center;color:var(--sec);font-size:1.3rem;flex:none}
+.rls-grid{display:grid;grid-template-columns:22rem minmax(0,1fr);gap:1.1rem;margin-top:1.1rem}
+.personas{display:flex;flex-direction:column;gap:.5rem}
+.personas button{text-align:left;border:1px solid var(--line2);border-radius:.9rem;background:rgba(255,255,255,.025);padding:.65rem .9rem;cursor:pointer;color:var(--mute);font-size:.82rem}
+.personas button b{display:block;color:var(--text);font-size:.95rem}
+.personas button.on{border-color:var(--sec);background:rgba(217,140,179,.14)}
+.personas button:focus-visible,.qbar .btn:focus-visible{outline:2px solid var(--sec-l);outline-offset:2px}
+.data{border:1px solid var(--line);border-radius:1.2rem;padding:1.1rem 1.2rem;background:rgba(10,21,35,.85)}
+.data .top{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;font-size:.86rem;color:var(--mute)}
+.data .top b{color:var(--sec-l)}
+.regions{display:grid;grid-template-columns:1fr 1fr;gap:.9rem;margin-top:.8rem}
+.region{border:1px dashed var(--line2);border-radius:.9rem;padding:.7rem}
+.region>span{font-size:.66rem;letter-spacing:.18em;text-transform:uppercase;font-weight:700;color:var(--dim)}
+.branches{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-top:.5rem}
+.br{border-radius:.7rem;border:1px solid var(--line);padding:.55rem .65rem;transition:.3s}
+.br h4{font-size:.85rem;display:flex;justify-content:space-between;gap:.4rem}
+.br h4 em{font-style:normal;font-size:.7rem;color:var(--dim)}
+.br i{display:block;height:.45rem;margin-top:.4rem;border-radius:1rem;background:rgba(255,255,255,.09);transition:.3s}
+.br.on{border-color:var(--green);background:rgba(93,184,140,.1)}
+.br.on h4 em{color:var(--green-l)}
+.br.on i{background:var(--green)}
+.br:not(.on){opacity:.45}
+.verify{margin-top:1.1rem;border:1px solid rgba(217,169,78,.5);border-radius:1rem;padding:.9rem 1.2rem;background:rgba(217,169,78,.06)}
+.verify>b{font-size:.92rem}
+.verify ol{margin:.5rem 0 0;padding-left:1.2rem;display:grid;grid-template-columns:1fr 1fr;gap:.3rem 2rem;font-size:.85rem;color:var(--mute)}
+.verify li b{color:#D8E3EE}
+
+.caps{grid-template-columns:repeat(5,1fr)}
+.benefits{grid-template-columns:repeat(4,1fr)}
+.more.second{display:block;margin-top:.4rem}
+nav.top ul{min-width:0;overflow-x:auto;scrollbar-width:none}
+nav.top a.l{white-space:nowrap;padding:.4rem .65rem}
+
+@media (max-width:1150px){ nav.top .brand span{display:none} }
+@media (max-width:1180px){
+  .star-grid,.scd-grid,.rls-grid{grid-template-columns:1fr}
+  .caps,.benefits{grid-template-columns:repeat(2,1fr)}
+  .rflow{flex-direction:column}.rarr{transform:rotate(90deg)}
+}
+@media (max-width:900px){
+  .caps,.benefits,.three,.keys,.regions,.verify ol{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){
+  *{animation:none!important;scroll-behavior:auto!important;transition:none!important}
+}
+</style>
+</head>
+<body>
+
+<!-- icon symbols -->
+<svg class="sr" aria-hidden="true" focusable="false">
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7" ry="2.8"/><path d="M5 5.5v13c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8v-13M5 12c0 1.6 3.1 2.8 7 2.8s7-1.2 7-2.8"/></symbol>
+  <symbol id="i-etl" viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2.5l9 5-9 5-9-5zM3 12l9 5 9-5M3 16.5l9 5 9-5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16M8 16v-5M12 16V7M16 16v-8"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="16" height="6" rx="1.5"/><path d="M8 7h.01M8 17h.01"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M3.5 10h17M9.5 10v9"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2.8l7.5 2.8v5.6c0 4.8-3.1 8.3-7.5 10-4.4-1.7-7.5-5.2-7.5-10V5.6z"/><path d="M8.8 12l2.2 2.2 4.3-4.4"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-4 4-6 7.5-6s6.500 2 7.500 6"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3.500 5h17l-6.500 8v6l-4-2v-4z"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+</svg>
+
+<nav class="top" aria-label="Sections">
+  <div class="brand"><i></i><span>DataHub - Data Architecture</span></div>
+  <ul>
+    <li><a class="l" href="#hero">Overview</a></li>
+    <li><a class="l" href="#flow">Data flow</a></li>
+    <li><a class="l" href="#history">History</a></li>
+    <li><a class="l" href="#star">Star schema</a></li>
+    <li><a class="l" href="#security">Security</a></li>
+    <li><a class="l" href="#capabilities">Capabilities</a></li>
+  </ul>
+  <button class="btn primary" id="presentBtn" title="Presentation mode (F)"><svg class="ico" style="stroke:#04140D;width:1rem;height:1rem"><use href="#i-expand"/></svg>Present</button>
+</nav>
+
+<div id="hud" aria-live="polite"><span id="counter">1 / 6</span><span class="dots" id="dots"></span><span>← → navigate · Esc exit</span></div>
+
+<!-- 1 HERO -->
+<section class="slide" id="hero">
+  <div class="wrap">
+    <div class="eyebrow">Data Warehouse ecosystem</div>
+    <h1>DataHub Data<br>Architecture</h1>
+    <p class="sub">From <b>Oracle</b> operational banking data to a structured, historical and business-ready <b>SQL Server</b> Data Warehouse.</p>
+
+    <div class="strip" role="list">
+      <button class="stop" role="listitem" data-go="oracle"><div class="sq"><span class="n">1</span><svg class="ico"><use href="#i-db"/></svg></div><h3>Oracle</h3><p>Operational source</p><span class="sqltag none">.</span></button>
+      <button class="stop" role="listitem" data-go="etl"><div class="sq"><span class="n">2</span><svg class="ico"><use href="#i-etl"/></svg></div><h3>ETL / Ingestion</h3><p>Extract &amp; load</p><span class="sqltag none">.</span></button>
+      <button class="stop" role="listitem" data-go="stg"><div class="sq"><span class="n">3</span><svg class="ico"><use href="#i-table"/></svg></div><h3>Staging</h3><p><code>stg</code> schema</p><span class="sqltag">SQL SERVER</span></button>
+      <button class="stop logic" role="listitem" data-go="transform"><div class="sq"><span class="n">4</span><svg class="ico"><use href="#i-layers"/></svg></div><h3>Transformation &amp; Integration</h3><p>Logical step</p><span class="sqltag none">.</span></button>
+      <button class="stop" role="listitem" data-go="rep"><div class="sq"><span class="n">5</span><svg class="ico"><use href="#i-server"/></svg></div><h3>Data Warehouse</h3><p>Reporting + Referential Schema</p><span class="sqltag">SQL SERVER</span><span class="sqltag sec">+ sec · ACCESS CONTROL</span></button>
+      <button class="stop" role="listitem" data-go="reporting"><div class="sq"><span class="n">6</span><svg class="ico"><use href="#i-chart"/></svg></div><h3>Reporting &amp; Analytics</h3><p>Business consumption</p><span class="sqltag none">.</span></button>
+    </div>
+    <p class="hero-note">stg, rep, ref and sec are logical schemas within one SQL Server environment. sec controls access; it is not a data-loading stage.</p>
+    <div class="hero-actions">
+      <a class="btn primary" href="#flow" style="text-decoration:none">Explore the data flow</a>
+      <button class="btn" id="presentBtn2">Presentation mode (F)</button>
+    </div>
+  </div>
+</section>
+
+<!-- 3 FLOW -->
+<section class="slide" id="flow">
+  <div class="wrap">
+    <div class="flow-head">
+      <div>
+        <div class="eyebrow">Interactive data flow</div>
+        <h2 class="sec">The complete data journey</h2>
+      </div>
+    </div>
+    <div class="flow-grid">
+      <div class="dia-card" id="diaCard">
+        <svg id="dia" viewBox="0 0 1876 782" role="group" aria-label="Data flow: Oracle, ETL, SQL Server with stg, rep, ref and sec schemas, and reporting in Power BI and SSRS">
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1.5L8.5 5L1 8.5z" fill="#5DB88C"/></marker>
+            <marker id="arrS" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1.5L8.5 5L1 8.5z" fill="#7FB7C9"/></marker>
+            <marker id="arrSec" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M1 1.5L8.5 5L1 8.5z" fill="#D98CB3"/></marker>
+            <filter id="glow" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            <linearGradient id="gSql" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#17334E"/><stop offset="1" stop-color="#0E2236"/></linearGradient>
+          </defs>
+
+          <!-- lane labels -->
+          <text class="t-lane" x="116" y="28" text-anchor="middle">SOURCE</text>
+          <text class="t-lane" x="335" y="28" text-anchor="middle">INGESTION</text>
+          <text class="t-lane" x="955" y="28" text-anchor="middle">DATA WAREHOUSE PLATFORM</text>
+          <text class="t-lane" x="1771" y="28" text-anchor="middle">CONSUMPTION</text>
+
+          <!-- SQL Server boundary -->
+          <g class="node bound" data-id="sqlserver" tabindex="0" role="button" aria-label="SQL Server, central destination platform">
+            <rect class="b-rect" x="436" y="44" width="1038" height="724" rx="24"/>
+            <rect x="436" y="44" width="1038" height="80" fill="transparent"/>
+            <use href="#i-server" x="458" y="62" width="34" height="34" class="ico" style="stroke:#5DB88C"/>
+            <text class="t-title" x="502" y="88" style="font-size:24px">SQL Server</text>
+            <text class="t-sub" x="502" y="112">Central destination platform · Data Warehouse</text>
+          </g>
+
+          <!-- Oracle -->
+          <g class="node" data-id="oracle" data-dim="oracle" tabindex="0" role="button" aria-label="Oracle source system">
+            <rect class="box" x="18" y="330" width="196" height="340" rx="18"/>
+            <use href="#i-db" x="96" y="352" width="40" height="40" class="ico" style="stroke:#9BB0C8"/>
+            <text class="t-title" x="116" y="426" text-anchor="middle" style="font-size:24px">Oracle</text>
+            <text class="t-sub" x="116" y="450" text-anchor="middle">Operational source</text>
+            <line x1="38" x2="194" y1="466" y2="466" stroke="#2B4058"/>
+            <text class="t-sm" x="116" y="494" text-anchor="middle">Customers</text>
+            <text class="t-sm" x="116" y="522" text-anchor="middle">Users</text>
+            <text class="t-sm" x="116" y="550" text-anchor="middle">Branches</text>
+            <text class="t-sm" x="116" y="578" text-anchor="middle">Cards</text>
+            <text class="t-sm" x="116" y="606" text-anchor="middle">Transactions</text>
+            <text class="t-mute" x="116" y="642" text-anchor="middle">+ other operational data</text>
+            <circle class="nb" cx="18" cy="330" r="16"/><text class="nbt" x="18" y="335">1</text>
+          </g>
+
+          <!-- ETL -->
+          <g class="node" data-id="etl" data-dim="etl" tabindex="0" role="button" aria-label="ETL and data ingestion">
+            <rect class="box" x="250" y="395" width="170" height="210" rx="18"/>
+            <use href="#i-etl" x="315" y="413" width="40" height="40" class="ico" style="stroke:#5DB88C"/>
+            <text class="t-title" x="335" y="481" text-anchor="middle">ETL /</text>
+            <text class="t-title" x="335" y="507" text-anchor="middle">Data Ingestion</text>
+            <text class="t-sub" x="335" y="533" text-anchor="middle">Extract → Load</text>
+            <rect x="265" y="551" width="140" height="32" rx="16" fill="rgba(93,184,140,.12)" stroke="#3E8E69"/>
+            <text class="t-mono" x="335" y="572" text-anchor="middle">Oracle → stg</text>
+            <circle class="nb" cx="250" cy="395" r="16"/><text class="nbt" x="250" y="400">2</text>
+          </g>
+
+          <!-- stg zone -->
+          <g class="node zone" data-id="stg" data-dim="stg" tabindex="0" role="button" aria-label="stg, staging schema">
+            <rect class="box z-stg" x="454" y="364" width="180" height="272" rx="18"/>
+            <text class="t-zone" x="474" y="400">stg</text>
+            <text class="t-sub" x="474" y="424">Staging layer</text>
+            <g id="chips-stg"></g>
+            <circle class="nb" cx="454" cy="364" r="16"/><text class="nbt" x="454" y="369">3</text>
+          </g>
+
+          <!-- Transformation (logical) -->
+          <g class="node" data-id="transform" data-dim="transform" tabindex="0" role="button" aria-label="Transformation and integration, logical step">
+            <rect class="box logic-r" x="668" y="423" width="150" height="154" rx="20"/>
+            <use href="#i-layers" x="726" y="437" width="34" height="34" class="ico" style="stroke:#5DB88C"/>
+            <text class="t-title" x="743" y="501" text-anchor="middle" style="font-size:16.5px">Transformation</text>
+            <text class="t-title" x="743" y="523" text-anchor="middle" style="font-size:16.5px">&amp; Integration</text>
+            <text class="t-mono" x="743" y="553" text-anchor="middle" style="fill:#7F95AB;font-size:15.5px">LOGICAL STEP</text>
+            <circle class="nb" cx="668" cy="423" r="16"/><text class="nbt" x="668" y="428">4</text>
+          </g>
+
+          <!-- rep zone -->
+          <g class="node zone" data-id="rep" data-dim="rep" tabindex="0" role="button" aria-label="rep, reporting and data warehouse schema">
+            <rect class="box z-rep" x="858" y="140" width="300" height="336" rx="18"/>
+            <text class="t-zone" x="878" y="176">rep</text>
+            <text class="t-sub" x="878" y="200">Reporting / Data Warehouse layer</text>
+            <g id="chips-rep"></g>
+            <circle class="nb" cx="858" cy="140" r="16"/><text class="nbt" x="858" y="145">5</text>
+          </g>
+          <g class="node pill" data-id="scd" data-dim="scd" tabindex="0" role="button" aria-label="Slowly changing dimensions, Type 1 and Type 2">
+            <rect class="box scd-r" x="876" y="408" width="264" height="54" rx="16"/>
+            <use href="#i-clock" x="932" y="416" width="22" height="22" class="ico" style="stroke:#9BE3BF"/>
+            <text class="t-sm" x="1020" y="432" text-anchor="middle" style="font-size:15.5px;font-weight:600;fill:#DCEFE6">SCD Type 1 &amp; 2</text>
+            <text class="t-sm" x="1008" y="453" text-anchor="middle" style="font-size:15.5px;fill:#DCEFE6">applied per data requirement</text>
+          </g>
+
+          <!-- ref zone -->
+          <g class="node zone" data-id="ref" data-dim="ref" tabindex="0" role="button" aria-label="ref, reference data schema">
+            <rect class="box z-ref" x="858" y="524" width="300" height="224" rx="18"/>
+            <text class="t-zone" x="878" y="560">ref</text>
+            <text class="t-sub" x="878" y="584">Reference data layer</text>
+            <g id="chips-ref"></g>
+            <circle class="nb" cx="858" cy="524" r="16"/><text class="nbt" x="858" y="529">5</text>
+          </g>
+
+          <!-- sec zone -->
+          <g class="node zone" data-id="sec" data-dim="sec" tabindex="0" role="button" aria-label="sec, security and access control schema, row-level security">
+            <rect class="box z-sec" x="1226" y="415" width="230" height="170" rx="18"/>
+            <text class="t-zone" x="1246" y="455" style="fill:#F2BDD7">sec</text>
+            <text class="t-sub" x="1246" y="483">Security &amp; Access</text>
+            <text class="t-sub" x="1246" y="503">Control · RLS</text>
+            <use href="#i-shield" x="1402" y="429" width="40" height="40" class="ico" style="stroke:#D98CB3;stroke-width:1.5"/>
+            <text class="t-sm" x="1246" y="537">Authorization mappings</text>
+            <text class="t-sm" x="1246" y="561">Security rules</text>
+            <circle class="nb sec" cx="1226" cy="415" r="16"/><use href="#i-shield" x="1216" y="405" width="20" height="20" class="ico" style="stroke:#F2BDD7;stroke-width:2"/>
+          </g>
+
+          <!-- Reporting -->
+          <g class="node" data-id="reporting" data-dim="reporting" tabindex="0" role="button" aria-label="Reporting and analytics, delivered in Power BI and SSRS">
+            <rect class="box" x="1676" y="384" width="190" height="232" rx="18"/>
+            <use href="#i-chart" x="1751" y="402" width="40" height="40" class="ico" style="stroke:#5DB88C"/>
+            <text class="t-title" x="1771" y="472" text-anchor="middle">Reporting &amp;</text>
+            <text class="t-title" x="1771" y="498" text-anchor="middle">Analytics</text>
+            <text class="t-sub" x="1771" y="528" text-anchor="middle">Business consumption</text>
+            <line x1="1696" x2="1846" y1="546" y2="546" stroke="#2B4058"/>
+            <text class="t-mute" x="1771" y="572" text-anchor="middle">delivered in</text>
+            <text class="t-sm" x="1771" y="596" text-anchor="middle" style="font-weight:600">Power BI · SSRS</text>
+            <circle class="nb" cx="1676" cy="384" r="16"/><text class="nbt" x="1676" y="389">6</text>
+          </g>
+
+          <!-- security relationship labels: centered in the gap between the boundary and Reporting -->
+          <text class="t-sec" x="1575" y="448" text-anchor="middle" data-dim="s2">resolve user identity</text>
+          <text class="t-sec" x="1575" y="566" text-anchor="middle" data-dim="s1">filters rows returned</text>
+
+          <!-- edges + particles (JS) -->
+          <g id="edges"></g>
+          <text class="t-mute" x="900" y="506" data-dim="e8">standardizes · classifies</text>
+        </svg>
+        <div class="legend" id="legend">
+          <span><i class="ldash"></i> data movement</span>
+          <span><i class="ldash" style="border-color:#7FB7C9"></i> reference support</span>
+          <span><i class="ldash sec"></i> security relationship</span>
+        </div>
+        <div class="dia-bar">
+          <button class="btn" id="tourPrev" aria-label="Previous step">←</button>
+          <button class="btn primary" id="tourNext">Walk the journey</button>
+          <span class="step-label" id="stepLabel"></span>
+        </div>
+      </div>
+      <aside id="panel" aria-live="polite"></aside>
+    </div>
+  </div>
+</section>
+
+<!-- 5 HISTORY -->
+<section class="slide" id="history">
+  <div class="wrap">
+    <div class="eyebrow">Historical data management</div>
+    <h2 class="sec">Overwrite the value — or preserve its history</h2>
+    <p class="lede">The dimensional model applies Slowly Changing Dimension strategies depending on data requirements. Here Type 1 overwrites a customer's address, while Type 2 keeps every version of the customer's CRM. The demo loops on its own; select a step to jump to it.</p>
+    <div class="scd-ctl">
+      <div class="seg" id="seg" role="tablist">
+        <button class="on" data-s="0">① Initial state</button>
+        <button data-s="1">② Attribute changes</button>
+        <button data-s="2">③ Point-in-time question</button>
+      </div>
+    </div>
+    <div class="ask" id="ask"></div>
+    <div class="scd-grid">
+      <article class="scd">
+        <div class="th"><span class="badge">TYPE 1</span><h3>Update in place</h3></div>
+        <p class="what">Updates the existing record. One row per customer; the previous address is not preserved.</p>
+        <div class="tbl" id="t1"></div>
+        <div class="ans" id="a1"></div>
+        <div class="use"><b>Fits when</b> only the current value matters, such as corrections.</div>
+      </article>
+      <article class="scd">
+        <div class="th"><span class="badge">TYPE 2</span><h3>Versioned history</h3></div>
+        <p class="what">Preserves each CRM change as a new versioned record with effective dates.</p>
+        <div class="tbl" id="t2"></div>
+        <div class="ans" id="a2"></div>
+        <div class="use"><b>Fits when</b> analysis needs information as it existed at a point in time.</div>
+      </article>
+    </div>
+    <div class="keys">
+      <div><b><code>customer_key</code></b>The surrogate key. Unique per row, so each version gets its own value and it does not repeat in Type 2 (1001, then 5005).</div>
+      <div><b><code>is_current</code></b>1 marks the current version. 0 marks an old version.</div>
+      <div><b><code>effective_from</code> / <code>effective_to</code></b>Validity period: both the start and the end date are included. 9999-12-31 means the version is still current.</div>
+    </div>
+    <div class="banner"><svg class="ico"><use href="#i-info"/></svg><div><b>Applied per requirement.</b> Not every dimension or attribute uses both approaches. The appropriate strategy is chosen according to the data requirements.<div class="foot-ill">Illustrative example only — not an actual table, column or customer.</div></div></div>
+  </div>
+</section>
+
+<!-- 6 STAR SCHEMA -->
+<section class="slide" id="star">
+  <div class="wrap">
+    <div class="eyebrow">Analytical data modeling · conceptual model</div>
+    <h2 class="sec">Star schema: transactions and their context</h2>
+    <p class="lede" style="max-width:none">The main fact table, fact_daily_trx, records daily transactions. Four extra fact tables add general, card, incoming/outgoing and branch details, each linked one-to-one through trx_id_entry. Together their foreign keys connect each record to the dimensions that describe when, who, where, which card, terminal or merchant, which account and what type.</p>
+    <div class="qbar" id="qbar"><span>Trace a reporting question:</span></div>
+    <div class="star-grid">
+      <div class="dia-card">
+        <svg id="starSvg" viewBox="0 0 1410 760" role="group" aria-label="Star schema: main fact table fact_daily_trx, linked one-to-one to four extra fact tables, with ten dimension tables"></svg>
+        <div class="legend">
+          <span><i class="dot impl"></i> Fact table</span>
+          <span><i class="dot" style="border:1.5px solid #6E8FB3"></i> Dimension table</span>
+          <span><i class="dot" style="border:1.5px solid var(--amber)"></i> In progress</span>
+          <span><b>N : 1</b> many fact rows to one dimension row</span>
+          <span><b>1 : 1</b> one main-fact row to one extra-fact row</span>
+        </div>
+      </div>
+      <aside id="spanel" aria-live="polite"></aside>
+    </div>
+    <div class="three">
+      <div class="box3 f"><h3>Fact tables</h3>Record what happened. The main fact, fact_daily_trx, holds each transaction and its foreign keys; four extra fact tables add purpose-specific detail, one-to-one through trx_id_entry. They grow with every load.</div>
+      <div class="box3 d"><h3>Dimension tables</h3>Describe the context: who, where, when, what. Hold the attributes used to filter, group and label reports.</div>
+      <div class="box3"><h3>Why it helps reporting</h3>A report filters or groups by dimension attributes, then summarizes the matching fact rows. Most dimensions are one join away; card and branch dimensions are reached through their extra fact table.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 7 SECURITY -->
+<section class="slide" id="security">
+  <div class="wrap">
+    <div class="eyebrow" style="color:var(--sec-l)">Data security · conceptual model</div>
+    <h2 class="sec">Row-Level Security: one report, filtered per user</h2>
+    <p class="lede">RLS filters the data returned to each report user. No separate copy of the report is needed per user, branch or region.</p>
+    <div class="rflow" aria-label="How RLS works">
+      <div class="rn"><svg class="ico"><use href="#i-user"/></svg><h3>Authenticated report user</h3><p>Identity is established</p></div><span class="rarr">→</span>
+      <div class="rn"><svg class="ico"><use href="#i-filter"/></svg><h3>Security rules / authorization</h3><p>What may this user see?</p></div><span class="rarr">→</span>
+      <div class="rn sec"><svg class="ico"><use href="#i-shield"/></svg><h3><code>sec</code> schema</h3><p>Mappings and rules</p></div><span class="rarr">→</span>
+      <div class="rn"><svg class="ico"><use href="#i-server"/></svg><h3>Reporting data (<code>rep</code>)</h3><p>Rule applied at query time</p></div><span class="rarr">→</span>
+      <div class="rn"><svg class="ico"><use href="#i-table"/></svg><h3>Filtered results</h3><p>Permitted rows only</p></div><span class="rarr">→</span>
+      <div class="rn"><svg class="ico"><use href="#i-chart"/></svg><h3>Authorized report user</h3><p>Sees their own scope</p></div>
+    </div>
+    <div class="rls-grid">
+      <div class="personas" id="personas" role="group" aria-label="Example access policies"></div>
+      <div class="data">
+        <div class="top"><span>Same report, same query · illustrative rows</span><span id="rlsCount" aria-live="polite"></span></div>
+        <div class="regions" id="regions"></div>
+        <p class="foot-ill">Illustrative example only.</p>
+      </div>
+    </div>
+    <div class="verify"><b>To verify before relying on RLS as a control</b>
+      <ol>
+        <li><b>Identity reaches the database.</b> A shared service account makes all users look alike unless the user's identity is passed on.</li>
+        <li><b>No unfiltered copies.</b> Extracts, caches or imported report datasets need equivalent filtering.</li>
+        <li><b>Other schemas are restricted.</b> A rule on <code>rep</code> does not protect the same data in <code>stg</code>.</li>
+        <li><b>Mappings are governed.</b> Someone owns, reviews and audits who is allowed to see what.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- 8 CAPABILITIES -->
+<section class="slide" id="capabilities">
+  <div class="wrap">
+    <div class="eyebrow">Supporting capabilities</div>
+    <h2 class="sec">What is in place, and what comes next</h2>
+    <p class="lede">Implemented capabilities are kept visually distinct from partial ones, recommendations and architectural objectives.</p>
+    <div class="legend" style="padding-left:0;margin-top:1rem">
+      <span><i class="dot impl"></i> Implemented</span><span><i class="dot part"></i> Partially implemented</span><span><i class="dot rec"></i> Recommended (future)</span><span><i class="dot obj"></i> Architectural objective</span>
+    </div>
+    <div class="caps" id="caps"></div>
+    <h3 class="sub2">Architectural benefits</h3>
+    <div class="benefits" id="benefits"></div>
+    <footer>Based on the architecture described by the data team.</footer>
+  </div>
+</section>
+
+<script>
+'use strict';
+/* ====================== DATA (edit here) ====================== */
+const STATUS = {
+  implemented:{label:'Implemented', cls:'s-impl', dot:'impl', color:'#5DB88C'},
+  partial:{label:'Partial', cls:'s-part', dot:'part', color:'#D9A94E'},
+  recommended:{label:'Recommended', cls:'s-rec', dot:'rec', color:'#8A9BB0'},
+  objective:{label:'Objective', cls:'s-obj', dot:'obj', color:'#A79BDA'}
+};
+const CAPS = [
+  {id:'schema', short:'Schema separation', name:'Schema separation', sub:'stg · rep · ref', status:'implemented',
+   text:'Logical schemas with distinct responsibilities inside one SQL Server environment. The fourth, sec, is listed separately under Row-Level Security.'},
+  {id:'scd', short:'SCD', name:'Historical data management', sub:'SCD Type 1 & 2', status:'implemented',
+   text:'Type 1 and Type 2 are applied depending on data requirements; not every dimension uses both.'},
+  {id:'dq', short:'Data quality', name:'Data quality & validation', status:'partial',
+   text:'Some validation exists within ETL processes. This is not a centralized data quality framework.'},
+  {id:'mon', short:'ETL monitoring', name:'ETL execution & monitoring', status:'recommended',
+   text:'Visibility into load runs, outcomes and failures.'},
+  {id:'ri', short:'Referential integrity', name:'Referential integrity', status:'recommended',
+   text:'Consistent relationships between facts, dimensions and reference data.'},
+  {id:'lin', short:'Data lineage', name:'Data lineage & traceability', status:'recommended',
+   text:'Trace warehouse data back to its source.'},
+  {id:'meta', short:'Metadata', name:'Metadata & documentation', status:'recommended',
+   text:'Shared definitions, ownership and mappings.'},
+  {id:'scal', short:'Scalability', name:'Scalability & extensibility', status:'objective',
+   text:'An architectural objective that guides the design — not presented as an implemented capability.'},
+  {id:'rls', short:'Row-Level Security', name:'Row-Level Security', sub:'sec schema', status:'implemented',
+   text:'Filters report data so each user sees only the rows they are authorized for, based on the access mappings in sec. One report serves every user, branch and region.'},
+  {id:'gov', short:'Access governance', name:'Access review & auditing', status:'recommended',
+   text:'Ownership, periodic review and audit of access mappings.'}
+];
+
+const NODES = {
+  sqlserver:{tag:'Destination platform',color:'#7FB7C9',title:'SQL Server',
+    role:'The central destination platform that hosts the Data Warehouse. It contains four logical schemas — stg, rep, ref and sec — within a single environment.',
+    value:'One platform with clearly separated responsibilities: landing, analytical structures, reference data and access control.',
+    examples:[{t:'stg'},{t:'rep'},{t:'ref'},{t:'sec'}],exLabel:'Logical schemas',
+    notes:['Schemas are logical separations in one environment, not separate systems.']},
+  oracle:{num:1,tag:'Source system',color:'#9BB0C8',title:'Oracle',
+    role:'Primary source system. It holds the operational banking data from which the warehouse is built.',
+    value:'Day-to-day operations stay on Oracle; reporting and analysis are served from the warehouse instead.',
+    examples:[{t:'Customers'},{t:'Users'},{t:'Branches'},{t:'Cards'},{t:'Transactions'},{t:'Other operational banking information'}],exLabel:'Source entities',
+    notes:['Entities listed are examples of source data, not a full inventory.']},
+  etl:{num:2,tag:'Extraction & loading',color:'#5DB88C',title:'ETL / Data Ingestion',
+    role:'ETL processes extract data from Oracle and transfer it into SQL Server, where it first lands in the stg schema.',
+    value:'Brings operational data to the warehouse platform so analysis does not depend on querying the source directly.',
+    examples:[{t:'Extract from Oracle',k:'txt'},{t:'Load into stg',k:'txt'}],exLabel:'Responsibilities'},
+  stg:{num:3,tag:'SQL Server · stg schema',color:'#B3BDC9',title:'Staging layer',
+    role:'Intermediate storage and processing area. Extracted data lands here before it is integrated into the reporting warehouse.',
+    value:'Separates arrival of source data from the analytical structures, so integration happens away from both Oracle and reports.',
+    examples:[{t:'stg.customer'},{t:'stg.user'},{t:'stg.branch'},{t:'stg.cards'}],exLabel:'Example staging tables'},
+  transform:{num:4,tag:'Logical processing step',color:'#5DB88C',title:'Transformation & Integration',
+    role:'A logical processing step that prepares staged data and integrates it into the warehouse structures (rep and ref).',
+    value:'Turns source-shaped records into consistent, business-oriented data that reporting can rely on.',
+    examples:[{t:'Prepare staged data',k:'txt'},{t:'Integrate into rep + ref',k:'txt'}],exLabel:'What happens',
+    notes:['Shown as a logical step, not an additional technology or infrastructure component.']},
+  rep:{num:5,tag:'SQL Server · rep schema',color:'#5DB88C',title:'Reporting / Data Warehouse layer',
+    role:'Holds the analytical data structures: dimensions describing business entities and fact tables recording measurable events. Reporting reads this data through sec.',
+    value:'Structured, integrated, business-oriented data — separated from the operational source.',
+    examples:[{t:'rep.dim_customer'},{t:'rep.dim_user'},{t:'rep.dim_cards'},{t:'rep.fact_daily_trx',k:'fact'}],exLabel:'Dimensions & facts',
+    link:{href:'#history',text:'See how history is preserved (SCD)'},
+    link2:{href:'#star',text:'See the star schema'}},
+  ref:{num:5,tag:'SQL Server · ref schema',color:'#7FB7C9',title:'Reference data layer',
+    role:'Reference and lookup information used to standardize, classify and support analytical processing. Reporting reads this data through sec.',
+    value:'Shared definitions and classifications so analysis is consistent across reports.',
+    examples:[{t:'ref.dim_date'},{t:'ref.dim_branches'},{t:'ref.trx_type_rid'}],exLabel:'Example reference objects'},
+  scd:{tag:'Historical data management',color:'#5DB88C',title:'Slowly Changing Dimensions',
+    role:'Dimensions follow SCD strategies. Type 1 updates the existing record without keeping the previous value. Type 2 keeps each change as a versioned record with effective dates and a current-version flag.',
+    value:'Supports data consistency and the ability to analyze information as it existed at different points in time.',
+    examples:[{t:'Type 1 · update in place',k:'txt'},{t:'Type 2 · versioned history',k:'txt'}],exLabel:'Strategies',
+    link:{href:'#history',text:'Open the Type 1 vs Type 2 illustration'},
+    notes:['The strategy is applied depending on data requirements. Not every attribute or dimension uses both approaches.']},
+  sec:{tag:'SQL Server · sec schema',color:'#D98CB3',title:'Security & Access Control',
+    role:'Sits between the warehouse data (rep and ref) and reporting. When a report runs, sec resolves the report user identity and applies Row-Level Security rules, so only the rows that user is authorized to see are returned.',
+    value:'Protects sensitive banking information without maintaining a separate report for every user, branch or region.',
+    examples:[{t:'User-to-branch mapping',k:'txt'},{t:'User-to-region mapping',k:'txt'},{t:'Security rules',k:'txt'}],exLabel:'Contents',
+    link:{href:'#security',text:'See how RLS filters results'},
+    notes:['Works alongside the reporting layer; it is not a data-loading stage.']},
+  reporting:{num:6,tag:'Consumption',color:'#5DB88C',title:'Reporting & Analytics',
+    role:'Reports are delivered in Power BI and SSRS (SQL Server Reporting Services). They consume structured, integrated and business-oriented warehouse data through sec, which returns only the rows each user is authorized to see.',
+    value:'Business users consume the warehouse, not the operational system — reporting is separated from the source.',
+    examples:[{t:'Power BI',k:'txt'},{t:'SSRS (SQL Server Reporting Services)',k:'txt'}],exLabel:'Delivered in'}
+};
+
+const EDGES = [
+  {id:'e1',from:'oracle',to:'etl',d:'M214,500 L250,500',dur:2.0},
+  {id:'e2',from:'etl',to:'stg',d:'M420,500 L454,500',dur:2.4},
+  {id:'e3',from:'stg',to:'transform',d:'M634,500 L668,500',dur:1.4},
+  {id:'e4',from:'transform',to:'rep',d:'M818,500 C838,500 838,440 858,440',dur:1.6},
+  {id:'e5',from:'transform',to:'ref',d:'M818,500 C838,500 838,560 858,560',dur:1.6},
+  {id:'e8',from:'ref',to:'rep',d:'M888,522 L888,479',soft:true},
+  /* rep and ref join into one connector that feeds sec */
+  {id:'b1',from:['rep','ref'],to:'sec',bus:'M1158,440 H1178 M1158,560 H1178 M1178,439 V561',d:'M1178,500 L1224,500',sec:true},
+  /* straight security relationships between sec and Reporting */
+  {id:'s1',from:'sec',to:'reporting',d:'M1458,540 L1674,540',sec:true},
+  {id:'s2',from:'reporting',to:'sec',d:'M1674,460 L1458,460',sec:true}
+];
+const TOUR = ['oracle','etl','stg','transform','rep','ref','sec','reporting'];
+
+const BENEFITS = [
+  ['Operational isolation','Reporting is served from the warehouse, separate from the Oracle source system.'],
+  ['A controlled landing area','Staging provides an intermediate area before data is integrated into the warehouse.'],
+  ['Clear schema responsibilities','stg, rep, ref and sec each have a defined role within one SQL Server platform.'],
+  ['History where it matters','SCD Type 1 and 2 let each dimension use the right strategy, including point-in-time analysis.'],
+  ['Standardized reference data','ref supports consistent classification and lookup across analytical processing.'],
+  ['A foundation to extend','A layered structure is intended to ease future growth; scalability is an architectural objective.'],
+  ['Analysis by business context','A star schema lets reports slice transactions by date, customer, account, type and user, with card (POS, ATM, card, merchant) and branch detail in dedicated fact tables linked one-to-one.'],
+  ['Controlled access','sec limits report data to what each user is authorized to see.']
+];
+
+/* ====================== helpers ====================== */
+const $ = (s,r=document)=>r.querySelector(s);
+const $$ = (s,r=document)=>[...r.querySelectorAll(s)];
+const NS='http://www.w3.org/2000/svg';
+
+/* Chips in the diagram */
+function chipSvg(x,y,w,label,kind){
+  const fact = kind==='fact', cy=y+19;
+  const shape = fact
+    ? `<path d="M${x+15},${cy-7} l7,7 l-7,7 l-7,-7z" fill="#5DB88C"/>`
+    : kind==='dim'
+      ? `<path d="M${x+15},${cy-7} l7,7 l-7,7 l-7,-7z" fill="none" stroke="#9FB2C6" stroke-width="1.4"/>`
+      : `<circle cx="${x+15}" cy="${cy}" r="3.8" fill="#8A9BB0"/>`;
+  return `<g><rect class="chip-r ${fact?'fact':''}" x="${x}" y="${y}" width="${w}" height="38" rx="9"/>${shape}<text class="t-mono" x="${x+31}" y="${cy+5.5}">${label}</text></g>`;
+}
+$('#chips-stg').innerHTML = ['customer','user','branch','cards'].map((t,i)=>chipSvg(467,442+i*46,155,'stg.'+t,'')).join('');
+$('#chips-rep').innerHTML = [['rep.dim_customer','dim'],['rep.dim_user','dim'],['rep.dim_cards','dim'],['rep.fact_daily_trx','fact']]
+  .map(([t,k],i)=>chipSvg(876,218+i*46,264,t,k)).join('');
+$('#chips-ref').innerHTML = [['ref.dim_date','dim'],['ref.dim_branches','dim'],['ref.trx_type_rid','']]
+  .map(([t,k],i)=>chipSvg(876,602+i*46,264,t,k)).join('');
+
+/* Edges and particles */
+$('#edges').innerHTML = EDGES.map(e=>{
+  if(e.sec) return `<g data-dim="${e.id}">${e.bus?`<path class="edge bus" d="${e.bus}"/>`:''}<path id="p-${e.id}" class="edge sec" d="${e.d}" marker-end="url(#arrSec)"/></g>`;
+  const parts = e.soft ? '' : [0,1].map(k=>`<circle class="particle" r="4.5"><animateMotion dur="${e.dur*1.6}s" begin="${(-k*e.dur*0.8).toFixed(2)}s" repeatCount="indefinite"><mpath href="#p-${e.id}"/></animateMotion></circle>`).join('');
+  return `<g data-dim="${e.id}"><path id="p-${e.id}" class="edge ${e.soft?'soft':''}" d="${e.d}" marker-end="url(#${e.soft?'arrS':'arr'})"/>${parts}</g>`;
+}).join('');
+
+/* ====================== diagram interaction ====================== */
+const svg = $('#dia'), panel = $('#panel');
+let selected=null, hover=null, tourIdx=-1;
+
+function related(id){
+  const nodes=new Set([id]), edges=new Set();
+  if(id==='sqlserver'){['stg','rep','ref','sec'].forEach(n=>nodes.add(n)); edges.add('e8'); edges.add('b1'); return {nodes,edges};}
+  if(id==='scd'){nodes.add('rep'); return {nodes,edges};}
+  EDGES.forEach(e=>{ const from=[].concat(e.from); if(from.includes(id)||e.to===id){edges.add(e.id);from.forEach(n=>nodes.add(n));nodes.add(e.to);} });
+  if(id==='rep') nodes.add('scd');
+  return {nodes,edges};
+}
+function applyFocus(){
+  const id = hover||selected;
+  const els = $$('[data-dim]',svg);
+  if(!id){ els.forEach(el=>el.classList.remove('dim')); }
+  else{
+    const r=related(id);
+    els.forEach(el=>{ const k=el.dataset.dim; el.classList.toggle('dim', !(r.nodes.has(k)||r.edges.has(k))); });
+  }
+  $$('.node',svg).forEach(n=>n.classList.toggle('selected', n.dataset.id===selected));
+}
+function panelHTML(id){
+  const n=NODES[id];
+  const ex = n.examples ? `<h4>${n.exLabel||'Examples'}</h4><div class="chips">${n.examples.map(e=>`<span class="chip ${e.k||''}">${e.t}</span>`).join('')}</div>`:'';
+  const notes = n.notes&&n.notes.length ? `<details><summary>Scope notes</summary><ul>${n.notes.map(x=>`<li>${x}</li>`).join('')}</ul></details>`:'';
+  const link = (n.link ? `<a class="more" href="${n.link.href}">${n.link.text} →</a>`:'') + (n.link2 ? `<a class="more second" href="${n.link2.href}">${n.link2.text} →</a>`:'');
+  return `<div class="in"><span class="ptag" style="--c:${n.color}">${n.num?'Step '+n.num+' · ':''}${n.tag}</span>
+    <h3>${n.title}</h3><p class="role">${n.role}</p>
+    <div class="value"><b>Business purpose</b><p>${n.value}</p></div>${ex}${notes}${link}</div>`;
+}
+function emptyPanel(){
+  panel.innerHTML = `<div class="empty in"><svg class="ico" style="width:2.4rem;height:2.4rem"><use href="#i-layers"/></svg>
+    <h3>Select a component</h3><p>Click any element in the diagram to see its role, example objects and business purpose. Hover to trace its data paths.</p>
+    <p style="font-size:.85rem">Use <b>Walk the journey</b> for a guided tour of the six stages plus security.</p></div>`;
+}
+function select(id, opts={}){
+  selected=id;
+  if(id){ panel.innerHTML=panelHTML(id); } else { emptyPanel(); }
+  const ti = TOUR.indexOf(id);
+  if(!opts.fromTour){ tourIdx = ti; }
+  updateTourLabel();
+  applyFocus();
+}
+function updateTourLabel(){
+  const lbl=$('#stepLabel'), nb=$('#tourNext');
+  if(tourIdx<0){ lbl.textContent=''; nb.textContent='Walk the journey'; return; }
+  lbl.textContent=`Step ${tourIdx+1} of ${TOUR.length} · ${NODES[TOUR[tourIdx]].title}`;
+  nb.textContent = tourIdx===TOUR.length-1 ? 'Restart' : 'Next →';
+}
+function tour(d){
+  if(tourIdx<0 && d<0) return;
+  tourIdx = (tourIdx<0) ? 0 : (d>0 && tourIdx===TOUR.length-1 ? 0 : Math.max(0,Math.min(TOUR.length-1,tourIdx+d)));
+  select(TOUR[tourIdx],{fromTour:true});
+}
+$('#tourNext').addEventListener('click',()=>tour(1));
+$('#tourPrev').addEventListener('click',()=>tour(-1));
+
+svg.addEventListener('click',e=>{
+  const g=e.target.closest('.node');
+  select(g?g.dataset.id:null);
+});
+svg.addEventListener('mouseover',e=>{ const g=e.target.closest('.node'); const id=g?g.dataset.id:null; if(id!==hover){hover=id;applyFocus();} });
+svg.addEventListener('mouseleave',()=>{hover=null;applyFocus();});
+svg.addEventListener('focusin',e=>{ const g=e.target.closest('.node'); if(g){hover=g.dataset.id;applyFocus();} });
+svg.addEventListener('focusout',()=>{hover=null;applyFocus();});
+svg.addEventListener('keydown',e=>{
+  if(e.key==='Enter'||e.key===' '){ const g=e.target.closest('.node'); if(g){e.preventDefault();select(g.dataset.id);} }
+});
+
+/* the flow always runs; the OS-level reduced-motion setting still stops it */
+if(matchMedia('(prefers-reduced-motion: reduce)').matches) svg.pauseAnimations();
+
+/* hero strip → diagram */
+$$('.stop').forEach(b=>b.addEventListener('click',()=>{
+  $('#flow').scrollIntoView({behavior:'smooth'});
+  setTimeout(()=>select(b.dataset.go),350);
+}));
+emptyPanel();
+
+/* ====================== SCD illustration (autoplay loop) ====================== */
+const A1='Address 1', A2='Address 2', C1='CRM 1', C2='CRM 2';
+const D0='2024-01-01', DEND='2026-12-14', D1='2026-12-15', DMAX='9999-12-31', ASOF='2025-03-01';
+const SCD_MS=2600, scdLoop=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+let scdStep=0, scdTimer=null;
+function renderSCD(step, animate){
+  const t1=$('#t1'), t2=$('#t2'), a1=$('#a1'), a2=$('#a2'), ask=$('#ask');
+  const flag = v=>`<span class="flag ${v?'on':''}">${v}</span>`;
+  const cells = a=>a.map(v=>`<div class="c">${v}</div>`).join('');
+  const fl = step===1&&animate;
+  // type 1 (address): always exactly one row
+  t1.innerHTML = `<div class="tr h g4">${cells(['customer_key','customer','address','is_current'])}</div>
+    <div class="tr g4 cur ${fl?'flash':''}">${cells(['1001','Customer A',step>=1?A2:A1,flag(1)])}</div>
+    ${step>=1?`<div class="ghost">“${A1}” was overwritten — not retained.</div>`:''}`;
+  // type 2 (crm): one row per version, each with its own surrogate key
+  const row = (key,cls,crm,from,to,cur)=>`<div class="tr g6 ${cls}">${cells([key,'Customer A',crm,from,to,flag(cur)])}</div>`;
+  const head = `<div class="tr h g6">${cells(['customer_key','customer','crm','effective_from','effective_to','is_current'])}</div>`;
+  t2.innerHTML = head + (step===0
+    ? row(1001,'cur',C1,D0,DMAX,1)
+    : row(1001,`old ${fl?'flash':''}`,C1,D0,DEND,0) + row(5005,`cur ${fl?'new':''}`,C2,D1,DMAX,1));
+  // question / answers
+  if(step===0){ ask.className='ask'; ask.textContent=`Initial state: Customer A has ${A1} (Type 1 example) and ${C1} (Type 2 example, valid from ${D0}).`; }
+  if(step===1){ ask.className='ask on'; ask.textContent=`Customer A's address changes from ${A1} to ${A2}, and its CRM from ${C1} to ${C2}, effective ${D1}.`; }
+  if(step===2){ ask.className='ask on'; ask.textContent=`Question: which address and which CRM applied to Customer A on ${ASOF}?`; }
+  a1.className='ans'; a2.className='ans'; a1.innerHTML=''; a2.innerHTML='';
+  if(step===1){ a1.className='ans neu'; a1.innerHTML=`One current row, now ${A2}. Simple to maintain.`; a2.className='ans ok'; a2.innerHTML=`Version 1 is closed on ${DEND} (is_current = 0). Version 2 starts on ${D1} (is_current = 1).`; }
+  if(step===2){
+    a1.className='ans neu'; a1.innerHTML=`<b>${A2}</b> — the only address stored. The earlier address is not preserved.`;
+    a2.className='ans ok'; a2.innerHTML=`<b>${C1}</b> — ${ASOF} falls within ${D0} to ${DEND} (both dates included).`;
+  }
+  $$('#seg button').forEach(b=>b.classList.toggle('on',+b.dataset.s===step));
+  scdStep=step;
+}
+function startSCD(){
+  clearInterval(scdTimer);
+  if(scdLoop) scdTimer=setInterval(()=>{ const s=(scdStep+1)%3; renderSCD(s,s===1); },SCD_MS);
+}
+$$('#seg button').forEach(b=>b.addEventListener('click',()=>{ renderSCD(+b.dataset.s,true); startSCD(); }));
+renderSCD(0,false);
+startSCD();
+
+/* ====================== star schema ====================== */
+const DW=250, DH=92, AMBER='#D9A94E';
+/* fact tables: the main fact in the center, four extra facts linked 1:1 through trx_id_entry */
+const FACTS = [
+  {id:'fact', name:'fact_daily_trx', main:true, x:374, y:244, w:300, label:'Main',
+   purpose:'Represents daily transaction records and links each one to its business context.'},
+  {id:'fadd', name:'fact_trx_add', x:774, y:30, w:260, label:'Additional fields',
+   purpose:'Stores general additional fields for a transaction.'},
+  {id:'fcard', name:'fact_trx_card', x:774, y:174, w:260, label:'Card transactions',
+   purpose:'Stores information for transactions made via cards.'},
+  {id:'fio', name:'fact_trx_io', x:774, y:438, w:260, label:'Incoming / outgoing',
+   purpose:'Stores incoming and outgoing information for transactions (io = incoming / outgoing).'},
+  {id:'fbranch', name:'fact_trx_branch', x:774, y:582, w:260, label:'Branch transactions',
+   purpose:'Stores information for branch transactions.'}
+];
+/* fact: the fact table the dimension joins to; array order = FK row order inside that fact (keeps links from crossing) */
+const DIMS = [
+  {id:'date', name:'dim_date', key:'date_key', fact:'fact', x:24, y:115, label:'Date',
+   purpose:'Calendar context for each transaction record.', role:'Lets reports group and compare activity over time.'},
+  {id:'cust', name:'dim_customer', key:'customer_key', fact:'fact', x:24, y:225, label:'Customer',
+   purpose:'Describes the customer linked to a transaction record.', role:'Lets reports filter and group by customer.'},
+  {id:'type', name:'dim_trx_type', key:'trx_type_key', fact:'fact', x:24, y:335, label:'Transaction type',
+   purpose:'Classifies each transaction record.', role:'Lets reports break activity down by type.'},
+  {id:'user', name:'dim_user', key:'user_key', fact:'fact', x:24, y:445, label:'User',
+   purpose:'Describes the user associated with a transaction record.', role:'Lets reports analyze activity by user.'},
+  {id:'acct', name:'dim_account', key:'account_key', fact:'fact', x:24, y:555, label:'Account', wip:true,
+   purpose:'Describes the account involved in a transaction record.', role:'Lets reports analyze activity by account.'},
+  {id:'pos', name:'dim_pos', key:'pos_key', fact:'fcard', x:1134, y:83, label:'POS terminal',
+   purpose:'Describes the point-of-sale terminal where a card transaction took place.', role:'Lets reports analyze card activity by POS terminal.'},
+  {id:'cards', name:'dim_cards', key:'cards_key', fact:'fcard', x:1134, y:193, label:'Card',
+   purpose:'Describes the card used in a transaction record.', role:'Lets reports filter and group activity by card.'},
+  {id:'atm', name:'dim_atm', key:'atm_key', fact:'fcard', x:1134, y:303, label:'ATM',
+   purpose:'Describes the ATM where a transaction took place.', role:'Lets reports compare activity across ATMs.'},
+  {id:'merch', name:'dim_merchant', key:'merchant_key', fact:'fcard', x:1134, y:413, label:'Merchant',
+   purpose:'Describes the merchant involved in a card transaction.', role:'Lets reports analyze activity by merchant.'},
+  {id:'branch', name:'dim_branch', key:'branch_key', fact:'fbranch', x:1134, y:611, label:'Branch',
+   purpose:'Describes the branch associated with a transaction record.', role:'Lets reports compare branches. A natural filtering point for branch-level access.'}
+];
+const factById = Object.fromEntries(FACTS.map(f=>[f.id,f]));
+FACTS.forEach(f=>{
+  const top = f.main?98:94;
+  f.rows = [{key:'trx_id_entry', pk:!!f.main}, ...DIMS.filter(d=>d.fact===f.id).map(d=>({key:d.key, dim:d}))];
+  f.rows.forEach((r,i)=>{ r.y=f.y+top+i*30; if(r.dim) r.dim.fy=r.y; });
+  f.h = top + (f.rows.length-1)*30 + 26;
+  f.cx = f.x + f.w/2;
+});
+DIMS.forEach(d=>{ d.f=factById[d.fact]; d.side = d.x < d.f.x ? 'l' : 'r'; });
+const MAIN = factById.fact;
+const joinDim  = d=>`${d.f.name}.${d.key} → ${d.name}.${d.key}`;
+const joinFact = f=>`${f.name}.trx_id_entry → ${MAIN.name}.trx_id_entry`;
+
+/* reporting questions: d = highlighted tables (in join order), path = full join path */
+const QUERIES = [
+  {t:'Activity by branch over time', d:['branch','fbranch','date'], path:['dim_branch','fact_trx_branch','fact_daily_trx','dim_date']},
+  {t:'Activity by customer and account', d:['cust','acct'], path:['dim_customer','fact_daily_trx','dim_account']},
+  {t:'Transaction types by period', d:['type','date'], path:['dim_trx_type','fact_daily_trx','dim_date']},
+  {t:'Activity by user within a branch', d:['user','fbranch','branch'], path:['dim_user','fact_daily_trx','fact_trx_branch','dim_branch']}
+];
+const star=$('#starSvg'), spanel=$('#spanel');
+let sSel='fact', sQuery=-1;
+const curve = (x1,y1,x2,y2)=>{ const mx=(x1+x2)/2; return `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`; };
+
+/* N:1 links, fact → dimension */
+const dimLinks = DIMS.map(d=>{
+  const f=d.f, l=d.side==='l', x1=l?f.x:f.x+f.w, x2=l?d.x+DW:d.x, y2=d.y+72;
+  const c=d.wip?AMBER:'#8FD8B2', tc=d.wip?` style="fill:${AMBER}"`:'';
+  return `<g data-s="${d.id}"><path class="link ${d.wip?'wip':''}" d="${curve(x1,d.fy,x2,y2)}"/>
+    <circle cx="${x1}" cy="${d.fy}" r="4" fill="${c}"/><circle cx="${x2}" cy="${y2}" r="4" fill="${c}"/>
+    <text class="t-card" x="${x1+(l?-16:8)}" y="${d.fy-6}"${tc}>N</text><text class="t-card" x="${x2+(l?8:-16)}" y="${y2-7}"${tc}>1</text></g>`;
+}).join('');
+/* 1:1 links, main fact → extra facts (trx_id_entry) */
+const oneLinks = FACTS.filter(f=>!f.main).map(f=>{
+  const x1=MAIN.x+MAIN.w, y1=MAIN.rows[0].y, x2=f.x, y2=f.rows[0].y;
+  return `<g data-s="${f.id}"><path class="link" d="${curve(x1,y1,x2,y2)}"/>
+    <circle cx="${x1}" cy="${y1}" r="4" fill="#8FD8B2"/><circle cx="${x2}" cy="${y2}" r="4" fill="#8FD8B2"/>
+    <text class="t-card" x="${x2-10}" y="${y2<y1?y2-9:y2+20}" text-anchor="end">1 : 1</text></g>`;
+}).join('');
+const dimBoxes = DIMS.map(d=>`
+  <g class="node dimt ${d.wip?'wip':''}" data-id="${d.id}" data-s="${d.id}" tabindex="0" role="button" aria-label="Dimension ${d.name}${d.wip?', in progress':''}">
+    <rect class="box" x="${d.x}" y="${d.y}" width="${DW}" height="${DH}" rx="14"/>
+    <text class="t-badge" x="${d.x+16}" y="${d.y+22}" fill="#8FB0D4">DIMENSION</text>
+    ${d.wip?`<text class="t-badge" x="${d.x+DW-14}" y="${d.y+22}" text-anchor="end" fill="${AMBER}">IN PROGRESS</text>`:''}
+    <text x="${d.x+16}" y="${d.y+47}" style="font:700 17px var(--mono);fill:#F1F6FB">${d.name}</text>
+    <line x1="${d.x}" x2="${d.x+DW}" y1="${d.y+58}" y2="${d.y+58}" stroke="${d.wip?AMBER:'#35506F'}"${d.wip?' stroke-opacity=".5"':''}/>
+    <text class="t-fk" x="${d.x+16}" y="${d.y+77}"><tspan fill="#D9A94E" font-weight="700">PK </tspan>${d.key}</text>
+  </g>`).join('');
+const factBoxes = FACTS.map(f=>{
+  const m=f.main;
+  return `
+  <g class="node fact" data-id="${f.id}" data-s="${f.id}" tabindex="0" role="button" aria-label="${m?'Main fact table':'Fact table'} ${f.name}">
+    <rect class="box" x="${f.x}" y="${f.y}" width="${f.w}" height="${f.h}" rx="18"/>
+    <text class="t-badge" x="${f.cx}" y="${f.y+(m?26:24)}" text-anchor="middle" fill="#9BE3BF">FACT TABLE</text>
+    <text x="${f.cx}" y="${f.y+(m?55:51)}" text-anchor="middle" style="font:700 ${m?21:18}px var(--mono);fill:#fff">${f.name}</text>
+    <line x1="${f.x}" x2="${f.x+f.w}" y1="${f.y+(m?70:65)}" y2="${f.y+(m?70:65)}" stroke="#3E8E69"/>
+    ${f.rows.map(r=>{
+      const w=r.dim&&r.dim.wip;
+      return `<text class="t-fk${w?' wip-fk':''}"${r.dim?` data-s="${r.dim.id}"`:''} x="${f.cx}" y="${r.y+4}" text-anchor="middle"><tspan fill="${r.pk||w?AMBER:'#9BE3BF'}" font-weight="700">${r.pk?'PK':'FK'} </tspan>${r.key}</text>`;
+    }).join('')}
+  </g>`;
+}).join('');
+star.innerHTML = dimLinks + oneLinks + factBoxes + dimBoxes;
+
+function spanelHTML(id){
+  const f=factById[id];
+  if(f && f.main) return `<div class="in"><span class="ptag">Fact table · Main</span><h3>${f.name}</h3>
+    <p>${f.purpose}</p>
+    <h4>Role in the warehouse</h4><p>The center of the star: the table that reports summarize, sliced by the surrounding dimensions. The four extra fact tables (fact_trx_add, fact_trx_card, fact_trx_io and fact_trx_branch) link to it one-to-one through trx_id_entry.</p>
+    <h4>Key fields</h4><div class="chips"><span class="chip">PK trx_id_entry</span>${f.rows.slice(1).map(r=>`<span class="chip">FK ${r.key}</span>`).join('')}</div></div>`;
+  if(f){
+    const ds=DIMS.filter(d=>d.fact===f.id);
+    return `<div class="in"><span class="ptag">Fact table · ${f.label}</span><h3>${f.name}</h3>
+    <p>${f.purpose}</p>
+    <h4>Role in the warehouse</h4><p>Extends ${MAIN.name} with extra detail: one row here for one transaction row there.${ds.length?` It also carries the ${ds.length===1?'dimension':'dimensions'} used for this purpose.`:''}</p>
+    <h4>Key fields</h4><div class="chips">${f.rows.map(r=>`<span class="chip">FK ${r.key}</span>`).join('')}</div>
+    <h4>Relationship · 1 : 1</h4><div class="join">${f.name}.trx_id_entry<br>→ ${MAIN.name}.trx_id_entry</div>
+    ${ds.length?`<h4>Dimension joins · N : 1</h4><div class="join">${ds.map(joinDim).join('<br>')}</div>`:''}</div>`;
+  }
+  const d=DIMS.find(x=>x.id===id);
+  return `<div class="in"><span class="ptag" style="--c:${d.wip?AMBER:'#8FB0D4'}">Dimension · ${d.label}${d.wip?' · In progress':''}</span><h3>${d.name}</h3>
+    <p>${d.purpose}</p><h4>Role in the warehouse</h4><p>${d.role}</p>
+    <h4>Key fields</h4><div class="chips"><span class="chip">PK ${d.key}</span></div>
+    <h4>Relationship</h4><div class="join">${d.f.name}.${d.key}<br>→ ${d.name}.${d.key}</div>
+    ${d.f.main?'':`<p style="margin-top:.6rem;font-size:.85rem">Reached from ${MAIN.name} through ${d.f.name} (trx_id_entry, 1 : 1).</p>`}
+    ${d.wip?`<div class="warn">Under development: ${d.name} is still being built and is not finished yet. The diagram shows its place in the star.</div>`:''}</div>`;
+}
+function renderStar(){
+  const q = sQuery>=0 ? QUERIES[sQuery] : null;
+  $$('[data-s]',star).forEach(el=>{
+    const k=el.dataset.s;
+    el.classList.toggle('dim', !!q && k!=='fact' && !q.d.includes(k));
+    el.classList.toggle('hl', q ? q.d.includes(k) : k===sSel);
+  });
+  $$('.node',star).forEach(n=>n.classList.toggle('selected',!q && n.dataset.id===sSel));
+  $$('#qbar button').forEach((b,i)=>b.setAttribute('aria-pressed',i===sQuery));
+  if(q){
+    const dims=q.d.map(k=>DIMS.find(x=>x.id===k)).filter(Boolean);
+    const joins=q.d.map(k=>factById[k]?joinFact(factById[k]):joinDim(DIMS.find(x=>x.id===k)));
+    const wip=dims.filter(d=>d.wip);
+    spanel.innerHTML=`<div class="in"><span class="ptag">Reporting question</span><h3 style="font-family:var(--sans)">${q.t}</h3>
+      <p>Filter or group by ${dims.map(d=>`<code>${d.name}</code>`).join(' and ')}, then summarize the matching rows of <code>${MAIN.name}</code>.</p>
+      <h4>Join path</h4><div class="join">${q.path.join(' → ')}</div>
+      <h4>Joins used</h4><div class="join">${joins.join('<br>')}</div>
+      ${wip.length?`<div class="warn">${wip.map(d=>d.name).join(', ')} is still under development.</div>`:''}</div>`;
+  } else spanel.innerHTML=spanelHTML(sSel);
+}
+$('#qbar').insertAdjacentHTML('beforeend', QUERIES.map(q=>`<button class="btn" aria-pressed="false">${q.t}</button>`).join(''));
+$$('#qbar button').forEach((b,i)=>b.addEventListener('click',()=>{ sQuery = sQuery===i?-1:i; renderStar(); }));
+function pickStar(g){ if(g){ sSel=g.dataset.id; sQuery=-1; renderStar(); } }
+star.addEventListener('click',e=>pickStar(e.target.closest('.node')));
+star.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ const g=e.target.closest('.node'); if(g){e.preventDefault();pickStar(g);} } });
+renderStar();
+
+/* ====================== RLS illustration ====================== */
+const REGIONS = [['Region North',['Branch 1','Branch 2']],['Region South',['Branch 3','Branch 4']]];
+const PERSONAS = [
+  {t:'Branch-level user', s:'Authorized for Branch 1 only', allow:['Branch 1']},
+  {t:'Regional user', s:'Authorized for Region North', allow:['Branch 1','Branch 2']},
+  {t:'Broader permissions', s:'All branches, if assigned', allow:['Branch 1','Branch 2','Branch 3','Branch 4']},
+  {t:'No assignment', s:'Recommended default: sees no rows', allow:[]}
+];
+$('#personas').innerHTML = PERSONAS.map(p=>`<button><b>${p.t}</b>${p.s}</button>`).join('');
+$('#regions').innerHTML = REGIONS.map(([r,bs])=>`<div class="region"><span>${r}</span><div class="branches">${bs.map(b=>`<div class="br" data-b="${b}"><h4>${b}<em></em></h4><i></i><i></i><i></i></div>`).join('')}</div></div>`).join('');
+function persona(i){
+  const p=PERSONAS[i];
+  $$('#personas button').forEach((b,j)=>{b.classList.toggle('on',i===j); b.setAttribute('aria-pressed',i===j);});
+  $$('.br').forEach(el=>{ const on=p.allow.includes(el.dataset.b); el.classList.toggle('on',on); $('em',el).textContent=on?'visible':'filtered out'; });
+  $('#rlsCount').innerHTML=`Rows returned: <b>${p.allow.length*3} of 12</b>`;
+}
+$$('#personas button').forEach((b,i)=>b.addEventListener('click',()=>persona(i)));
+persona(0);
+
+/* ====================== capabilities ====================== */
+$('#caps').innerHTML = CAPS.map(c=>{
+  const s=STATUS[c.status];
+  return `<article class="cc ${s.cls}"><span class="st"><i class="dot ${s.dot}"></i>${s.label==='Partial'?'Partially implemented':c.status==='recommended'?'Recommended · future':s.label}</span>
+    <h3>${c.name}${c.sub?`<small>${c.sub}</small>`:''}</h3><p>${c.text}</p></article>`;
+}).join('');
+$('#benefits').innerHTML = BENEFITS.map((b,i)=>`<div class="bf"><span class="k">${String(i+1).padStart(2,'0')}</span><div><h3>${b[0]}</h3><p>${b[1]}</p></div></div>`).join('');
+
+/* ====================== navigation / presentation ====================== */
+const slides=$$('.slide'), body=document.body;
+$('#dots').innerHTML = slides.map(()=>'<i></i>').join('');
+let current=0;
+function updateHud(){
+  $('#counter').textContent=`${current+1} / ${slides.length}`;
+  $$('#dots i').forEach((d,i)=>d.classList.toggle('on',i===current));
+  $$('nav.top a.l').forEach(a=>a.classList.toggle('on',a.getAttribute('href')==='#'+slides[current].id));
+}
+const io=new IntersectionObserver(es=>{
+  es.forEach(e=>{ if(e.isIntersecting){ current=slides.indexOf(e.target); updateHud(); } });
+},{rootMargin:'-50% 0px -49% 0px'});
+slides.forEach(s=>io.observe(s));
+updateHud();
+function go(d){
+  const r=slides[current].getBoundingClientRect();
+  if(d>0 && r.bottom>innerHeight+8){ scrollBy({top:Math.min(r.bottom-innerHeight,innerHeight*.85),behavior:'smooth'}); return; }
+  if(d<0 && r.top<-8){ scrollBy({top:Math.max(r.top,-innerHeight*.85),behavior:'smooth'}); return; }
+  const i=Math.max(0,Math.min(slides.length-1,current+d)); slides[i].scrollIntoView({behavior:'smooth'});
+}
+
+function fitSlides(){
+  const on=body.classList.contains('present');
+  slides.forEach(s=>{
+    const w=$('.wrap',s), cs=getComputedStyle(s);
+    w.style.zoom=''; w.style.width='';
+    if(!on) return;
+    const avail=innerHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
+    for(let z=.98; z>=.64 && w.getBoundingClientRect().height>avail; z-=.02){ w.style.zoom=z; w.style.width=(z*100)+'%'; }
+  });
+}
+addEventListener('resize',()=>{ fitSlides(); if(body.classList.contains('present')) slides[current].scrollIntoView(); });
+async function togglePresent(){
+  if(body.classList.contains('present')){
+    body.classList.remove('present'); fitSlides();
+    if(document.fullscreenElement){ try{await document.exitFullscreen();}catch(e){} }
+  }else{
+    const i=current;
+    body.classList.add('present'); fitSlides();
+    try{ await document.documentElement.requestFullscreen(); }catch(e){}
+    current=i; slides[i].scrollIntoView(); updateHud();
+  }
+}
+document.addEventListener('fullscreenchange',()=>{ if(!document.fullscreenElement){ body.classList.remove('present'); fitSlides(); } });
+$('#presentBtn').addEventListener('click',togglePresent);
+$('#presentBtn2').addEventListener('click',togglePresent);
+addEventListener('keydown',e=>{
+  if(e.target.matches&&e.target.matches('input,textarea')) return;
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
+  if(e.key==='f'||e.key==='F'){ togglePresent(); return; }
+  if(body.classList.contains('present')){
+    if(e.key==='ArrowRight'||e.key==='PageDown'){ e.preventDefault(); go(1); }
+    if(e.key==='ArrowLeft'||e.key==='PageUp'){ e.preventDefault(); go(-1); }
+  }
+  if(e.key==='Escape'&&selected){ select(null); }
+});
+</script>
+</body>
+</html>
