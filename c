@@ -1,3 +1,5 @@
+A
+
 Zhvillimet e reja jane realizuar me te dhena direkt nga CBS, duke eliminuar varesine nga DWH ekzistues i ish-Alpha (FCRPT). Kjo mundeson administrim dhe mirembajtje me te lehte te inventareve nga stafi i BI.
 
 1.	Loan Inventory – Permiresimet kryesore
