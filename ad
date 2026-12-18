@@ -1,0 +1,124 @@
+What i asked the data architecture:
+1. Purpose of GL_AD_PARTNERS
+Could you please clarify what type of records are expected to be stored in GL_AD_PARTNERS?
+Based on our current understanding of the daily load logic, it appears that all customers could potentially be loaded into this entity. However, this does not seem consistent with its intended purpose as a partner entity.
+Should all customers also be represented in GL_AD_PARTNERS, or only customers meeting specific business criteria?
+What are the conditions for identifying a customer as a partner?
+What is the expected population for this entity?
+2. Business Meaning of PARTNER_TYPE_RID
+The attribute GL_AD_PARTNERS.PARTNER_TYPE_RID has the following predefined values:
+Competitor
+Merchant
+NA
+Could you please clarify the business definition and classification criteria for each value?
+Specifically:
+Competitor: What conditions qualify an entity as a competitor?
+Merchant: What conditions qualify an entity as a merchant?
+NA: Which entities should fall under this classification, and under what circumstances should this value be assigned?
+Additionally, how should the appropriate PARTNER_TYPE_RID value be determined during the daily load?
+3. Business Logic and Relationship Between GL_BR_PARTNER and GL_BR_CUSTOMER_TO_PARTNER
+Could you please clarify the business purpose and population logic of the following entities?
+GL_BR_PARTNER
+GL_BR_CUSTOMER_TO_PARTNER
+Specifically, we would like to understand:
+What does a record in each entity represent from a business perspective?
+Under which business conditions should a record be created in each entity?
+Are these two entities logically dependent on or connected to each other?
+
+What he answered:
+1. Purpose of GL_AD_PARTNERS
+The original purpose of the GL_AD_PARTNERS table was to store entities that maintain a business relationship with the bank, including suppliers and other service providers. Its granularity is at the entity level.
+The scope of this table will now be extended to include legal entities and natural persons who are not customers of the bank but are related to our customers. 
+For example:
+-The ultimate beneficial owner (UBO) of a corporate customer may be stored in this table. 
+-Likewise, if a corporate customer of the bank is owned by another company that is not a customer of the bank, that related company may also be recorded here.
+-The table may also contain non-customer individuals who participate in transactions involving the bank's customers. For example, a non-customer individual making a cash deposit to a customer's account or performing a foreign exchange transaction with the bank may be recorded in this table.
+As a result, the table will serve as a repository for both business partners of the bank and third-party entities associated with the bank's customers or their transactions.
+
+2 Business meaning of partner_type_rid:
+In line with the extended scope and revised purpose of the GL_AD_PARTNERS table, as described in Section 1, the relevant Lists of Values (LoVs) are currently being reviewed and updated to reflect the broader range of entities covered by the table.
+The updated LoVs will be aligned with the revised business scope and will support the appropriate classification of both business partners and third parties associated with the bank's customers or their transactions.
+
+
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+Field name	Description	Suffix	Data format	Key type	REF_TABLE	REF_FIELD
+PARTNER_UID	Unique id of the partner	_UID	NUMBER(12)	PK		
+LOAD_ID	Unique system ID of loading	_ID	NUMBER(12)	FK	GL_AD_LOADINFO	LOAD_UID
+LOAD_DTS	Date of loading	_DTS	TIMESTAMP(3)	-		
+SOURCE_OBJECT_RID	Source system id of the partner	_RID	NUMBER(12)	RK	GL_AD_TYPES	TYPE_UID
+SOURCE_ID_BK	Unique id of the partners in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_2_ID_BK	Unique 2 ID in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_3_ID_BK	Unique 3 ID in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_4_ID_BK	Unique 4 ID in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_5_ID_BK	Unique 5 ID in the source system	_BK	NVARCHAR2(4000)	BK		
+EFFECTIVE_FROM_DT	If a record is modified then it shows the modification date. Early versions can be found in history table	_DT	DATE	-		
+EFFECTIVE_TO_DT	If a record is modified then it shows the modification date. Early versions can be found in history table	_DT	DATE	-		
+ARCHIVED_FL	If the source system deleted the partner than 1 if exists then 0	_FL	NVARCHAR2(1)	-		
+CUSTOMER_ID	If the partner is customer as well it must be recorded	_ID	NUMBER(12)	FK	GL_AD_CUSTOMERS	CUSTOMER_UID
+COUNTRY_RID	Country of the partner	_RID	NUMBER(12)	RK	GL_AD_TYPES	TYPE_UID
+PARTNER_TYPE_RID	Type of the partner	_RID	NUMBER(12)	RK	GL_AD_TYPES	TYPE_UID
+STATUS_RID	Status of the partner	_RID	NUMBER(12)	RK	GL_AD_STATUSES	STATUS_UID
+BIC_CODE_BK	Bank Identifier Code. It is an 8 to 11-character code that identifies banks globally. BIC codes are used to send money between banks to ensure money is directed to the right place.	_BK	NVARCHAR2(4000)	BK		
+LEGAL_TAX_ID_BK	Tax id of the legal entity	_BK	NVARCHAR2(4000)	BK		
+LEI_CODE_BK	Legal Entity Identifier (LEI, ISO 17442) of the partner	_BK	NVARCHAR2(4000)	BK		
+SWIFT_CODE_BK	Society for Worldwide Interbank Financial Telecommunication (SWIFT) code is used to identify a specific bank during an international transaction. It is an 8 to 11-character code that identifies banks globally.	_BK	NVARCHAR2(4000)	BK		
+TAX_ID_BK	Unique Tax ID of the partner	_BK	NVARCHAR2(4000)	BK		
+REGISTRATION_NUMBER_BK	Registration number of the partner (i.e. auditors etc.)	_BK	NVARCHAR2(4000)	-		
+PARTNER_DSC	Description of partner	_DSC	NVARCHAR2(4000)	-		
+PARTNER_LATIN_LNM	Name of the partner in latin characters	_LNM	NVARCHAR2(4000)	-		
+PARTNER_LNM	Long name of partner	_LNM	NVARCHAR2(4000)	-		
+PARTNER_SNM	Short name of partner	_SNM	NVARCHAR2(4000)	-		
+PARTNER_SUID	Unique record level id of the partner dimension	_SUID	NUMBER(12)	-		
+ADDRESS_TXT	Address of the partner	_TXT	NVARCHAR2(4000)	-		
+CITY_TXT	City/location of the partner	_TXT	NVARCHAR2(4000)	-		
+POSTCODE_TXT	Postal code of the partner	_TXT	NVARCHAR2(4000)	-		
+ZONE_TXT	The zone in the counterparty's address, for example a state, province or county.	_TXT	NVARCHAR2(4000)			
+CUSTOMER_TO_PARTNER_UID	Unique ID of the partner	_UID	NUMBER(12)	PK		
+LOAD_ID	Unique ID of loading	_ID	NUMBER(12)	FK	GL_AD_LOADINFO	LOAD_UID
+LOAD_DTS	Load date	_DTS	TIMESTAMP(3)	-		
+SOURCE_OBJECT_RID	Source system id of the record	_RID	NUMBER(12)	RK	GL_AD_TYPES	TYPE_UID
+SOURCE_ID_BK	Unique ID in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_2_ID_BK	Unique ID in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_3_ID_BK	Unique ID in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_4_ID_BK	Unique ID in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_5_ID_BK	Unique ID in the source system	_BK	NVARCHAR2(4000)	BK		
+EFFECTIVE_FROM_DT	Effective business validity of relation started from	_DT	DATE	-		
+EFFECTIVE_TO_DT	The record is valid to	_DT	DATE	-		
+ARCHIVED_FL	If the source system deleted  br. customer to partner row than 1 if exists then 0	_FL	NVARCHAR2(1)	-		
+CUSTOMER_ID	Related customer id	_ID	NUMBER(12)	FK	GL_AD_CUSTOMERS	CUSTOMER_UID
+PARTNER_ID	Related partner id	_ID	NUMBER(12)	FK	GL_AD_PARTNERS	PARTNER_UID
+PREDECESSOR_STATUS_RID	Indicates whether the status is pending or completed	_RID	NUMBER(12)	RK	GL_AD_STATUSES	STATUS_UID
+ROLE_TYPE_RID	The relation type between customer and partner	_RID	NUMBER(12)	RK	GL_AD_TYPES	TYPE_UID
+LEGAL_CHANGE_EFFECTIVE_DT	Date of the effectiveness of the legal change when predecessor change to successor	_DT	DATE	-		
+PREDECESSOR_TRANSFER_DT	"Transfer date: The exact date of the special event (merge, source system change or technical change), that resulted in the related Client ID change. 
+- Scope: the table should be uploaded in case of special events that results in Client ID change."	_DT	DATE	-		
+RELATIONSHIP_SINCE_DT	Date of the first commitment relationship with the Client or Client's predecessors, including non-lending contracts.	_DT	DATE	-		
+OWNERSHIP_PCT	Percentage of the ownership between Customer (Company) and Related Partner (Entity).	_PCT	NUMBER(6,2)	-		
+OWNERSHIP_LEVEL_SEQ	Indicates the level of relation between Company and Related Partner in a number format.	_SEQ	NUMBER(12)	-		
+PARTNER_BRIDGE_UID	Unique id of the partner bridge table	_UID	NUMBER(12)	PK		
+LOAD_ID	Unique system ID of loading	_ID	NUMBER(12)	FK	GL_AD_LOADINFO	LOAD_UID
+LOAD_DTS	Date of loading	_DTS	TIMESTAMP(3)	-		
+SOURCE_OBJECT_RID	Source system id of the partner bridge	_RID	NUMBER(12)	RK	GL_AD_TYPES	TYPE_UID
+SOURCE_ID_BK	Unique id of the partners bridge in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_2_ID_BK	Unique 2 ID in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_3_ID_BK	Unique 3 ID in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_4_ID_BK	Unique 4 ID in the source system	_BK	NVARCHAR2(4000)	BK		
+SOURCE_5_ID_BK	Unique 5 ID in the source system	_BK	NVARCHAR2(4000)	BK		
+EFFECTIVE_FROM_DT	If a record is modified then it shows the modification date. Early versions can be found in history table	_DT	DATE	-		
+EFFECTIVE_TO_DT	If a record is modified then it shows the modification date. Early versions can be found in history table	_DT	DATE	-		
+ARCHIVED_FL	If the source system deleted the partner than 1 if exists then 0	_FL	NVARCHAR2(1)	-		
+PARENT_ID	For flattened structure storing	_ID	NUMBER(12)	FK	GL_AD_PARTNERS	PARTNER_UID
+PARTNER1_ID	"Unique Identifier for the Partner. Must be one of the PARTNERS values from the GL_AD_PARTNERS table. It is used to find PARTNER_ID, which is stored as PARTNER1_ID.
+When used to feed information about Beneficial Owners, this field will contain the Beneficial Owner."	_ID	NUMBER(12)	FK	GL_AD_PARTNERS	PARTNER_UID
+PARTNER2_ID	"Unique Identifier for the Partner. Must be one of the PARTNERS values from the GL_AD_PARTNERS table. It is used to find PARTNER_ID, which is stored as PARTNER1_ID.
+When used to feed information about Beneficial Owners, this field will contain the owned partner"	_ID	NUMBER(12)	FK	GL_AD_PARTNERS	PARTNER_UID
+PARENT_ROLE_RID	For flattened structure storing	_RID	NUMBER(12)	RK	GL_AD_TYPES	TYPE_UID
+RELATION_TYPE_RID	Relation between partners	_RID	NUMBER(12)	RK	GL_AD_TYPES	TYPE_UID
+BUSINESS_VALIDITY_FROM_DT	Effective business validity of relation started from	_DT	DATE	-		
+BUSINESS_VALIDITY_TO_DT	Effective business validity of relation started from	_DT	DATE	-		
+OWNERSHIP_PCT	Percentage of ownership	_PCT	NUMBER(6,2)	-		
+PARENT_OWNERSHIP_PCT	For flattened structure storing	_PCT	NUMBER(6,2)	-		
+OWNERSHIP_LEVEL_SEQ	Level of the ownership	_SEQ	NUMBER(12)	-		
