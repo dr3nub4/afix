@@ -14,3 +14,42 @@ Separating two colleagues is a real sacrifice for a team whose work depends on b
 Thank you for your support.
 Best regards,
 Leolita
+
+
+/////////////////////////////////////////////////
+
+
+Hi [Name],
+
+Thank you for the explanation of the extended scope of GL_AD_PARTNERS. It helps us understand the direction. However, a few of our original questions are still open, and we need them answered to finalize the daily load logic. Could you please confirm the following?
+
+1. Customers in GL_AD_PARTNERS
+From your description, we understand that not all customers should be loaded into GL_AD_PARTNERS. Can you confirm this? If a customer should be loaded in some cases (for example, a customer who is also a supplier), what is the exact condition? In that case, should the row be linked through GL_AD_PARTNERS.CUSTOMER_ID instead of duplicated?
+
+2. Expected population
+Could you give us the expected scope per source: suppliers and service providers, UBOs, related non-customer companies, and non-customer individuals in transactions? For the transaction-based individuals, are all of them to be loaded, or only those meeting specific criteria (e.g. type of transaction, amount threshold)? An order of magnitude of the volume would also help.
+
+3. PARTNER_TYPE_RID
+When will the updated LoVs be available? Until then, which value should we assign during the daily load: NA for all records, or should we wait? Also, should PARTNER_TYPE_RID describe what the entity is (e.g. legal entity vs. natural person, supplier, service provider), while the role toward the customer is stored in ROLE_TYPE_RID / RELATION_TYPE_RID of the bridge tables?
+
+4. GL_BR_CUSTOMER_TO_PARTNER and GL_BR_PARTNER
+This part of our initial request was not covered. Based on the model, we understand that:
+- a row in GL_BR_CUSTOMER_TO_PARTNER represents a direct relationship between a customer and a partner (e.g. owner, related company);
+- a row in GL_BR_PARTNER represents a relationship between two partners (e.g. the UBO owning a non-customer parent company), including the flattened hierarchy.
+Could you confirm or correct this?
+
+5. Example: UBO of a corporate customer
+Could you walk us through which rows should be created for a UBO who owns a corporate customer, directly and through an intermediate non-customer company? In particular, since PARTNER2_ID must reference GL_AD_PARTNERS, should the customer also exist as a partner in that case?
+
+6. Ownership attributes
+OWNERSHIP_PCT and OWNERSHIP_LEVEL_SEQ exist in both bridge tables. Which table should hold which information, so that we do not store it twice?
+
+7. Natural persons
+Since the table will hold individuals (UBOs, cash depositors, FX walk-in clients), which attributes identify them (e.g. date of birth, nationality, ID document number)? The current model is oriented toward legal entities (BIC, SWIFT, LEI, registration number).
+
+Could you please come back to us by [date]? We are keeping the current load on hold for these entities until the rules are confirmed.
+
+Thank you in advance.
+
+Best regards,
+[Your name]
