@@ -1,0 +1,152 @@
+USE [DataHub]
+GO
+
+/****** Object:  UserDefinedFunction [rep].[fn_trx_summary_daily_rows]    Script Date: 12/22/2026 09:55:53 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+
+
+/* -------------------------------------------------------------------------------------
+   2. Rows of one book date, from the view (used by the load and by the check)
+   ------------------------------------------------------------------------------------- */
+CREATE OR ALTER   FUNCTION [rep].[fn_trx_summary_daily_rows] (@book_dt date)
+RETURNS TABLE
+AS
+RETURN
+(
+    SELECT
+        x.book_dt, x.cust_role, x.customer_key, x.customer_id, x.client_id_type, x.cpty_client_id_type,
+        x.crm_user_code, x.crm_user_name, x.crm_portfolio_type, x.crm_sector_code, x.crm_sector,
+        x.crm_department_code, x.crm_department, x.crm_branch_code,
+        x.trx_type_id, x.trx_status, x.trx_ccy, x.acc_ccy, x.is_same_cust, x.is_forex,
+        x.trx_branch_code, x.trx_region_code, x.acc_branch_code,
+        x.input_user_id, x.input_user_name, x.input_sector_code, x.input_sector,
+        x.input_department_code, x.input_department,
+        x.amt_bucket_eur, x.amt_bucket_all,
+        x.cpty_country_code, x.cpty_bank_code, x.is_cross_border, x.card_brand, x.card_scope, x.atm_terminal_id,
+        x.rls_cl_key, x.rls_crm_code,
+        trx_cnt            = COUNT(*),
+        order_cnt          = COUNT(DISTINCT x.trx_id),
+        amount             = SUM(x.amount),
+        amount_all         = SUM(x.amount_all),
+        amount_eur         = SUM(x.amount_eur),
+        trx_amount_all     = SUM(x.trx_amount_all),
+        trx_amount_eur     = SUM(x.trx_amount_eur),
+        max_trx_amount_all = MAX(x.trx_amount_all),
+        max_trx_amount_eur = MAX(x.trx_amount_eur),
+        commission_all     = ISNULL(SUM(x.commission_all), 0),
+        commission_eur     = ISNULL(SUM(x.commission_eur), 0),
+        charge_fee_all     = ISNULL(SUM(x.charge_fee_all), 0)
+    FROM rpt.vw_fact_daily_trx AS v
+    CROSS APPLY (VALUES
+        ('D', v.debit_customer_key,  v.debit_customer_id,  v.id_cl_deb, v.id_cl_cr,
+              v.crm_managing_id_deb,  v.debit_crm_managing_name,  v.deb_crm_portfolio_type,
+              v.deb_crm_sector_code,  v.deb_crm_sector,  v.deb_crm_department_code,  v.deb_crm_department,
+              v.deb_branch_managing_code,  v.debit_ccy_code,  v.debit_acc_branch_id,
+              v.debit_amount,  v.debit_amount_ALL,  v.debit_amount_EUR,
+              COALESCE(v.card_trx_country_code, v.creditor_country), v.beneficiary_bank_id),
+        ('C', v.credit_customer_key, v.credit_customer_id, v.id_cl_cr,  v.id_cl_deb,
+              v.crm_managing_id_cred, v.credit_crm_managing_name, v.cred_crm_portfolio_type,
+              v.cred_crm_sector_code, v.cred_crm_sector, v.cred_crm_department_code, v.cred_crm_department,
+              v.cred_branch_managing_code, v.credit_ccy_code, v.credit_acc_branch_id,
+              v.credit_amount, v.credit_amount_ALL, v.credit_amount_EUR,
+              COALESCE(v.card_trx_country_code, v.debtor_country),   v.ordering_bank_id)
+    ) AS s (cust_role, customer_key, customer_id, client_id_type, cpty_client_id_type,
+            crm_user_code, crm_user_name, crm_portfolio_type,
+            crm_sector_code, crm_sector, crm_department_code, crm_department,
+            crm_branch_code, acc_ccy, acc_branch_code,
+            amount, amount_all, amount_eur,
+            cpty_country_code, cpty_bank_id)
+    CROSS APPLY (SELECT
+        book_dt               = v.book_dt,
+        cust_role             = s.cust_role,
+        customer_key          = CAST(s.customer_key AS bigint),
+        customer_id           = LEFT(CAST(s.customer_id AS nvarchar(100)), 50),
+        client_id_type        = LEFT(CAST(s.client_id_type AS varchar(100)), 50),
+        cpty_client_id_type   = LEFT(CAST(s.cpty_client_id_type AS varchar(100)), 50),
+        crm_user_code         = LEFT(s.crm_user_code, 50),
+        crm_user_name         = LEFT(NULLIF(LTRIM(RTRIM(s.crm_user_name)), N''), 400),
+        crm_portfolio_type    = LEFT(s.crm_portfolio_type, 100),
+        crm_sector_code       = LEFT(s.crm_sector_code, 100),
+        crm_sector            = LEFT(s.crm_sector, 400),
+        crm_department_code   = LEFT(s.crm_department_code, 100),
+        crm_department        = LEFT(s.crm_department, 400),
+        crm_branch_code       = LEFT(s.crm_branch_code, 50),
+        trx_type_id           = LEFT(v.trx_type_id, 50),
+        trx_status            = LEFT(v.trx_status, 10),
+        trx_ccy               = LEFT(v.trx_currency_code, 10),
+        acc_ccy               = LEFT(s.acc_ccy, 10),
+        is_same_cust          = v.is_same_cust,
+        is_forex              = v.is_forex,
+        trx_branch_code       = LEFT(v.trx_branch_id, 50),
+        trx_region_code       = LEFT(v.trx_branch_region_code, 50),
+        acc_branch_code       = LEFT(s.acc_branch_code, 50),
+        input_user_id         = LEFT(v.input_user_id, 50),
+        input_user_name       = LEFT(NULLIF(LTRIM(RTRIM(v.input_user_name)), N''), 400),
+        input_sector_code     = LEFT(v.input_user_sector_code, 100),
+        input_sector          = LEFT(v.input_user_sector, 400),
+        input_department_code = LEFT(v.input_user_department_code, 100),
+        input_department      = LEFT(v.input_user_department, 400),
+        amt_bucket_eur        = CASE WHEN v.trx_amount_eur IS NULL         THEN NULL
+                                     WHEN v.trx_amount_eur < 10000         THEN FLOOR(v.trx_amount_eur)
+                                     WHEN v.trx_amount_eur < 100000        THEN FLOOR(v.trx_amount_eur / 10)        * 10
+                                     WHEN v.trx_amount_eur < 1000000       THEN FLOOR(v.trx_amount_eur / 100)       * 100
+                                     WHEN v.trx_amount_eur < 10000000      THEN FLOOR(v.trx_amount_eur / 1000)      * 1000
+                                     WHEN v.trx_amount_eur < 100000000     THEN FLOOR(v.trx_amount_eur / 10000)     * 10000
+                                     WHEN v.trx_amount_eur < 1000000000    THEN FLOOR(v.trx_amount_eur / 100000)    * 100000
+                                     WHEN v.trx_amount_eur < 10000000000   THEN FLOOR(v.trx_amount_eur / 1000000)   * 1000000
+                                     WHEN v.trx_amount_eur < 100000000000  THEN FLOOR(v.trx_amount_eur / 10000000)  * 10000000
+                                     ELSE                                       FLOOR(v.trx_amount_eur / 100000000) * 100000000
+                                END,
+        amt_bucket_all        = CASE WHEN v.trx_amount_all_eod IS NULL        THEN NULL
+                                     WHEN v.trx_amount_all_eod < 10000        THEN FLOOR(v.trx_amount_all_eod)
+                                     WHEN v.trx_amount_all_eod < 100000       THEN FLOOR(v.trx_amount_all_eod / 10)        * 10
+                                     WHEN v.trx_amount_all_eod < 1000000      THEN FLOOR(v.trx_amount_all_eod / 100)       * 100
+                                     WHEN v.trx_amount_all_eod < 10000000     THEN FLOOR(v.trx_amount_all_eod / 1000)      * 1000
+                                     WHEN v.trx_amount_all_eod < 100000000    THEN FLOOR(v.trx_amount_all_eod / 10000)     * 10000
+                                     WHEN v.trx_amount_all_eod < 1000000000   THEN FLOOR(v.trx_amount_all_eod / 100000)    * 100000
+                                     WHEN v.trx_amount_all_eod < 10000000000  THEN FLOOR(v.trx_amount_all_eod / 1000000)   * 1000000
+                                     WHEN v.trx_amount_all_eod < 100000000000 THEN FLOOR(v.trx_amount_all_eod / 10000000)  * 10000000
+                                     ELSE                                          FLOOR(v.trx_amount_all_eod / 100000000) * 100000000
+                                END,
+        cpty_country_code     = LEFT(s.cpty_country_code, 10),
+        cpty_bank_code        = LEFT(s.cpty_bank_id, 8),
+        is_cross_border       = v.is_cross_bordered,
+        card_brand            = LEFT(v.card_brand, 50),
+        card_scope            = CASE WHEN v.is_us_on_us     = 1 THEN 'US_ON_US'
+                                     WHEN v.is_others_on_us = 1 THEN 'OTHERS_ON_US'
+                                     WHEN v.is_us_on_others = 1 THEN 'US_ON_OTHERS'
+                                END,
+        atm_terminal_id       = LEFT(IIF(v.trx_channel = 'ATM', v.card_terminal_id, NULL), 50),
+        rls_cl_key            = CAST(v.primary_cl_key AS VARCHAR(50)),
+        rls_crm_code          = CAST(v.prim_crm_managing_id AS VARCHAR(50)),
+        trx_id                = v.trx_id,
+        amount                = s.amount,
+        amount_all            = s.amount_all,
+        amount_eur            = s.amount_eur,
+        trx_amount_all        = v.trx_amount_all_eod,
+        trx_amount_eur        = v.trx_amount_eur,
+        commission_all        = v.commission_fee_all,
+        commission_eur        = v.commission_fee_eur,
+        charge_fee_all        = v.charge_fee_all
+    ) AS x
+    WHERE v.book_dt = @book_dt
+    GROUP BY
+        x.book_dt, x.cust_role, x.customer_key, x.customer_id, x.client_id_type, x.cpty_client_id_type,
+        x.crm_user_code, x.crm_user_name, x.crm_portfolio_type, x.crm_sector_code, x.crm_sector,
+        x.crm_department_code, x.crm_department, x.crm_branch_code,
+        x.trx_type_id, x.trx_status, x.trx_ccy, x.acc_ccy, x.is_same_cust, x.is_forex,
+        x.trx_branch_code, x.trx_region_code, x.acc_branch_code,
+        x.input_user_id, x.input_user_name, x.input_sector_code, x.input_sector,
+        x.input_department_code, x.input_department,
+        x.amt_bucket_eur, x.amt_bucket_all,
+        x.cpty_country_code, x.cpty_bank_code, x.is_cross_border, x.card_brand, x.card_scope, x.atm_terminal_id,
+        x.rls_cl_key, x.rls_crm_code
+);
+GO
+
+
