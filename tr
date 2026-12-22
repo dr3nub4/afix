@@ -534,3 +534,507 @@ RETURN
         x.rls_cl_key, x.rls_crm_code
 );
 GO
+
+/////////////////////////////////////////////////////////////////////////////////////////////
+
+
+USE [DataHub]
+GO
+
+/****** Object:  View [rpt].[vw_fact_daily_trx]    Script Date: 12/22/2026 13:04:33 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+
+
+
+/* =====================================================================================
+   rpt.vw_fact_daily_trx  -  one row per entry of rep.fact_daily_trx with every lookup resolved
+   -------------------------------------------------------------------------------------
+   Changed 06-Nov-2026 (all existing columns are unchanged, so rpt.vw_fact_daily_trx_Secured and the
+   detailed reports work as before; the new columns are at the end and feed rep.trx_summary_daily):
+     + commission_fee_eur            commission in EUR at the commission currency rate of the book date
+     + input_user_sector_code / input_user_sector / input_user_department_code / input_user_department
+                                      the input user's sector and department (rep.dim_user version of the entry)
+
+   Client type and CRM / KAM history:
+     As at the transaction  - this view: the customer version of the entry (debit / credit_customer_key)
+                              and the CRM / KAM version (rep.dim_user) valid on the book date.
+     As at the end of the period - rep.usp_client_as_at, called by rep.usp_rpt_trx_detailed and
+                              rep.usp_rpt_trx_summary, so the detailed and summary reports resolve it
+                              the same way.
+   ===================================================================================== */
+CREATE OR ALTER     VIEW [rpt].[vw_fact_daily_trx]
+AS
+SELECT
+    -- DATES
+     fct.reporting_dt
+    ,fct.input_dt
+    ,fct.book_dt
+	,DATENAME(MONTH, fct.book_dt) AS book_month
+    ,YEAR(fct.book_dt)            AS book_year
+    ,fct.value_dt
+    ,fct.initial_dts
+    ,fct.auth_dts
+
+    -- Transaction Rid
+    ,fct.trx_type_id
+    ,trt.trx_type
+    ,trt.trx_type_code
+    ,trt.trx_subtype
+    ,trt.trx_subtype_code
+    ,trt.trx_detailed_type
+    ,trt.trx_detailed_type_code
+    ,trt.channel                                                 AS trx_channel
+    ,trt.trx_code_cbs
+    ,trt.trx_desc_cbs
+    ,trt.client_activity
+    ,trt.client_initiated
+    ,trt.comm_flag
+    ,trt.prod_code_cbs
+    ,trt.prod_desc_cbs
+    ,trt.module                                                  AS trx_module
+    ,trt.primary_client                                          AS rid_primary_client
+
+    -- Transaction ID
+    ,fct.trx_id
+    ,fct.trx_id_entry
+    ,fct.external_trx_id
+    ,fct.orig_trx_id
+    ,fct.trx_status
+
+    -- Fact Add
+    ,fta.trx_desc
+    ,fta.sec_ref_no
+	,fta.ssistep
+
+    -- Trx Branch
+    ,fct.trx_branch_id                                           AS cbs_trx_branch_id
+    ,brn.branch_name                                             AS cbs_trx_branch_name
+    ,CASE brn.record_status
+         WHEN 'C' THEN brn.transferred_branch_code
+         ELSE brn.branch_code
+     END                                                           AS trx_branch_id
+    ,CASE brn.record_status
+         WHEN 'C' THEN brn.transferred_branch_name
+         ELSE brn.branch_name
+     END                                                           AS trx_branch_name
+    ,brn.region_code                                             AS trx_branch_region_code
+    ,brn.region_name                                             AS trx_branch_region_name
+
+    -- Trx Amounts
+    ,CAST(fct.trx_amount AS DECIMAL(19,2))                       AS trx_amount
+    ,CAST(fct.trx_amount_all AS DECIMAL(19,2))                   AS trx_amount_all
+    ,CAST(CASE trt.primary_client
+              WHEN 'C' THEN fct.credit_amount
+              WHEN 'D' THEN fct.debit_amount
+              ELSE fct.trx_amount
+          END AS DECIMAL(19,2))                                    AS pcl_trx_amount
+
+    -- Converted Amounts
+    ,CAST(fct.trx_amount * fxt.AllRate AS DECIMAL(19,2))       AS trx_amount_all_eod
+    ,CAST(fct.trx_amount * fxt.EurRate AS DECIMAL(19,2))       AS trx_amount_eur
+    ,CASE trt.primary_client
+         WHEN 'C' THEN CAST(fct.credit_amount * fxc.AllRate AS DECIMAL(19,2))
+         WHEN 'D' THEN CAST(fct.debit_amount * fxd.AllRate AS DECIMAL(19,2))
+         ELSE CAST(fct.trx_amount * fxt.AllRate AS DECIMAL(19,2))
+     END                                                           AS pcl_trx_amount_all
+    ,CASE trt.primary_client
+         WHEN 'C' THEN CAST(fct.credit_amount * fxc.EurRate AS DECIMAL(19,2))
+         WHEN 'D' THEN CAST(fct.debit_amount * fxd.EurRate AS DECIMAL(19,2))
+         ELSE CAST(fct.trx_amount * fxt.EurRate AS DECIMAL(19,2))
+     END                                                           AS pcl_trx_amount_eur
+
+    -- Currency
+    ,fct.trx_currency
+    ,trx_ccy.ccy_code                                            AS trx_currency_code
+
+    -- Debit Customer
+    ,fct.debit_customer_id
+    ,ddc.customer_name                                           AS debit_customer_name
+    ,ddmc.id                                                     AS id_cl_deb
+    ,ddu.flex_user_code                                          AS crm_managing_id_deb
+    ,NULLIF(LTRIM(RTRIM(CONCAT(ddu.first_name, ' ', ddu.last_name))), N'')  AS debit_crm_managing_name
+    ,CASE dbran.record_status
+         WHEN 'C' THEN dbran.transferred_branch_code
+         ELSE dbran.branch_code
+     END                                                           AS deb_branch_managing_code
+    ,CASE dbran.record_status
+         WHEN 'C' THEN dbran.transferred_branch_name
+         ELSE dbran.branch_name
+     END                                                           AS deb_branch_managing_name
+	,ddu.sector_branch_code                                      AS deb_crm_sector_code
+    ,ddu.sector_branch                                           AS deb_crm_sector
+	,ddu.department_region_code                                      AS deb_crm_department_code
+	,ddu.department_region                                      AS deb_crm_department
+	,ddu.portfolio_type                                         AS deb_crm_portfolio_type
+    ,fct.debit_account_id
+    ,fct.debit_acc_branch_id                                     AS cbs_debit_acc_branch_id
+    ,CASE adbran.record_status
+         WHEN 'C' THEN adbran.transferred_branch_code
+         ELSE adbran.branch_code
+     END                                                           AS debit_acc_branch_id
+    ,CASE adbran.record_status
+         WHEN 'C' THEN adbran.transferred_branch_name
+         ELSE adbran.branch_name
+     END                                                           AS debit_acc_branch_name
+    ,CAST(fct.debit_amount AS DECIMAL(19,2))                     AS debit_amount
+    ,CAST(fct.debit_amount * fxd.AllRate AS DECIMAL(19,2))     AS debit_amount_ALL
+    ,CAST(fct.debit_amount * fxd.eurrate AS DECIMAL(19,2))     AS debit_amount_EUR
+    ,fct.debit_ccy
+    ,deb_ccy.ccy_code                                            AS debit_ccy_code
+
+    -- Credit Customer
+    ,fct.credit_customer_id
+    ,cdc.customer_name                                           AS credit_customer_name
+    ,cdmc.id                                                     AS id_cl_cr
+    ,cdu.flex_user_code                                          AS crm_managing_id_cred
+    ,NULLIF(LTRIM(RTRIM(CONCAT(cdu.first_name, ' ', cdu.last_name))), N'')  AS credit_crm_managing_name
+    ,CASE cbran.record_status
+         WHEN 'C' THEN cbran.transferred_branch_code
+         ELSE cbran.branch_code
+     END                                                           AS cred_branch_managing_code
+    ,CASE cbran.record_status
+         WHEN 'C' THEN cbran.transferred_branch_name
+         ELSE cbran.branch_name
+     END                                                           AS cred_branch_managing_name
+	,cdu.sector_branch_code                                         AS cred_crm_sector_code
+    ,cdu.sector_branch                                           AS cred_crm_sector
+	,cdu.department_region_code                                 AS cred_crm_department_code
+	,cdu.department_region                                      AS cred_crm_department
+	,cdu.portfolio_type                                         AS cred_crm_portfolio_type
+    ,fct.credit_account_id
+    ,fct.credit_acc_branch_id                                    AS cbs_credit_acc_branch_id
+    ,CASE acbran.record_status
+         WHEN 'C' THEN acbran.transferred_branch_code
+         ELSE acbran.branch_code
+     END                                                           AS credit_acc_branch_id
+    ,CASE acbran.record_status
+         WHEN 'C' THEN acbran.transferred_branch_name
+         ELSE acbran.branch_name
+     END                                                           AS credit_acc_branch_name
+    ,CAST(fct.credit_amount AS DECIMAL(19,2))                    AS credit_amount
+    ,CAST(fct.credit_amount * fxc.AllRate AS DECIMAL(19,2))    AS credit_amount_ALL
+    ,CAST(fct.credit_amount * fxc.eurrate AS DECIMAL(19,2))    AS credit_amount_EUR
+    ,fct.credit_ccy
+    ,cre_ccy.ccy_code                                            AS credit_ccy_code
+
+    -- Comission
+    ,fct.is_commission
+    ,CAST(fct.commission_fee AS DECIMAL(19,2))                   AS commission_fee
+    ,CAST(fct.commission_fee_all AS DECIMAL(19,2))               AS cbs_commission_fee_all
+    ,CAST(fct.commission_fee * fxcm.AllRate AS DECIMAL(19,2))  AS commission_fee_all
+    ,fct.commission_ccy                                          AS commission_ccy_code
+    ,com_ccy.ccy_code                                            AS commission_ccy
+    ,CAST(fct.net_amount AS DECIMAL(19,2))                       AS net_amount
+    ,fct.net_dir
+    ,fct.is_forex
+    ,fct.is_preferential_fx_rate
+    ,fct.fx_rate
+
+    -- Users
+    ,fct.input_user_id
+    ,CONCAT(iuk.first_name, ' ', iuk.last_name)                AS input_user_name
+    ,fct.valid_user_id
+    ,CONCAT(vuk.first_name, ' ', vuk.last_name)                AS valid_user_name
+
+    ,fct.is_user_initiated
+    ,fct.is_user_ho
+    ,fct.is_cust_activity
+    ,fct.is_same_cust
+    ,fct.is_cust_initiated
+    ,fct.is_card_trx
+    ,fct.debit_customer_key
+    ,fct.credit_customer_key
+    ,fct.debit_account_key
+    ,fct.credit_account_key
+    ,fct.input_user_key
+    ,fct.valid_user_key
+    ,fct.branch_key
+
+    ,fct.primary_client
+    ,fct.primary_cl_key
+    ,CASE
+         WHEN fct.primary_cl_key = fct.debit_customer_key THEN ddu.flex_user_code
+         WHEN fct.primary_cl_key = fct.credit_customer_key THEN cdu.flex_user_code
+         ELSE NULL
+     END                                                           AS prim_crm_managing_id
+    ,CASE
+         WHEN fct.primary_cl_key = fct.debit_customer_key THEN ddmc.id
+         WHEN fct.primary_cl_key = fct.credit_customer_key THEN cdmc.id
+         ELSE NULL
+     END                                                           AS prim_cl_id_type
+
+    -- DEBIT SIDE LOOKUPS
+    ,ddmc.OTP_MAIN_CLIENT_TYPE_CODE                              AS debit_otp_mainclient_type_code
+    ,ddmc.OTP_MAIN_CLIENT_TYPE                                   AS debit_otp_mainclient_type
+    ,ddmc.OBA_MAINCLIENT_TYPE                                    AS debit_oba_mainclient_type
+    ,ddmc.OBA_CLIENT_TYPE                                        AS debit_oba_client_type
+    ,ddmc.OBA_CLIENT_TYPE_CODE                                   AS debit_oba_client_type_code
+    ,ddmc.OBA_SUBCLIENT_TYPE                                     AS debit_oba_subclient_type
+    ,ddmc.OBA_MAINCLIENT_TYPE_CODE                               AS debit_oba_mainclient_type_code
+    ,ddmc.OBA_SUBCLIENT_TYPE_CODE                                AS debit_oba_subclient_type_code
+
+    -- CREDIT SIDE LOOKUPS
+    ,cdmc.OTP_MAIN_CLIENT_TYPE_CODE                              AS credit_otp_mainclient_type_code
+    ,cdmc.OTP_MAIN_CLIENT_TYPE                                   AS credit_otp_mainclient_type
+    ,cdmc.OBA_MAINCLIENT_TYPE                                    AS credit_oba_mainclient_type
+    ,cdmc.OBA_CLIENT_TYPE                                        AS credit_oba_client_type
+    ,cdmc.OBA_CLIENT_TYPE_CODE                                   AS credit_oba_client_type_code
+    ,cdmc.OBA_SUBCLIENT_TYPE                                     AS credit_oba_subclient_type
+    ,cdmc.OBA_MAINCLIENT_TYPE_CODE                               AS credit_oba_mainclient_type_code
+    ,cdmc.OBA_SUBCLIENT_TYPE_CODE                                AS credit_oba_subclient_type_code
+
+    -- PRIMARY CLIENT LOOKUPS
+    ,CASE trt.primary_client
+         WHEN 'C' THEN cdmc.OTP_MAIN_CLIENT_TYPE_CODE
+         WHEN 'D' THEN ddmc.OTP_MAIN_CLIENT_TYPE_CODE
+         ELSE NULL
+     END                                                           AS pcl_otp_mainclient_type_code
+    ,CASE trt.primary_client
+         WHEN 'C' THEN cdmc.OTP_MAIN_CLIENT_TYPE
+         WHEN 'D' THEN ddmc.OTP_MAIN_CLIENT_TYPE
+         ELSE NULL
+     END                                                           AS pcl_otp_mainclient_type
+    ,CASE trt.primary_client
+         WHEN 'C' THEN cdmc.OBA_MAINCLIENT_TYPE
+         WHEN 'D' THEN ddmc.OBA_MAINCLIENT_TYPE
+         ELSE NULL
+     END                                                           AS pcl_oba_mainclient_type
+    ,CASE trt.primary_client
+         WHEN 'C' THEN cdmc.OBA_CLIENT_TYPE
+         WHEN 'D' THEN ddmc.OBA_CLIENT_TYPE
+         ELSE NULL
+     END                                                           AS pcl_oba_client_type
+    ,CASE trt.primary_client
+         WHEN 'C' THEN cdmc.OBA_CLIENT_TYPE_CODE
+         WHEN 'D' THEN ddmc.OBA_CLIENT_TYPE_CODE
+         ELSE NULL
+     END                                                           AS pcl_oba_client_type_code
+    ,CASE trt.primary_client
+         WHEN 'C' THEN cdmc.OBA_SUBCLIENT_TYPE
+         WHEN 'D' THEN ddmc.OBA_SUBCLIENT_TYPE
+         ELSE NULL
+     END                                                           AS pcl_oba_subclient_type
+    ,CASE trt.primary_client
+         WHEN 'C' THEN cdmc.OBA_MAINCLIENT_TYPE_CODE
+         WHEN 'D' THEN ddmc.OBA_MAINCLIENT_TYPE_CODE
+         ELSE NULL
+     END                                                           AS pcl_oba_mainclient_type_code
+    ,CASE trt.primary_client
+         WHEN 'C' THEN cdmc.OBA_SUBCLIENT_TYPE_CODE
+         WHEN 'D' THEN ddmc.OBA_SUBCLIENT_TYPE_CODE
+         ELSE NULL
+     END                                                           AS pcl_oba_subclient_type_code
+
+    -- CARD (rep.fact_trx_card)
+    ,ftc.is_us_on_us
+    ,ftc.is_others_on_us
+    ,ftc.is_us_on_others
+    ,ftc.terminal_id                                             AS card_terminal_id
+    ,ftc.terminal_key                                            AS card_terminal_key
+    ,ftc.trx_country_code                                        AS card_trx_country_code
+	,ftc.card_country_code                                       as card_issuer_country_code
+    ,cctc.country_all                                            AS card_trx_country
+    ,cctc.country                                                AS card_country_name
+    ,cctc.retail_risk                                            AS card_country_retail_risk
+    ,cctc.corporate_risk                                         AS card_country_corporate_risk
+    ,ftc.card_brand
+
+    -- ATM / POS / MERCHANT
+    ,dpos.terminal_id                                            AS pos_terminal_id
+	,dpos.site_id
+	,dpos.mcc_code
+	,dpos.mcc_description
+	,dpos.terminal_address
+	,dpos.store_city
+	,dpos.old_tid
+	,dpos.integration_status_code
+	,dpos.integration_status_code_name
+    ,datm.cash_gl_account                                        AS atm_cash_gl_account
+    ,datm.terminal_address                                       AS atm_terminal_address
+	,datm.branch_code                                            as atm_branch_code
+	,atmbran.branch_name                                         as atm_branch_name
+	,datm.atm_owner                                              as atm_owner
+	,datm.atm_offsite_flag                                       as atm_offsite_flag
+    ,dmer.merchant_dba_name
+    ,CASE merbran.record_status
+         WHEN 'C' THEN merbran.transferred_branch_code
+         ELSE merbran.branch_code
+     END                                                           AS merchant_branch_code
+    ,CASE merbran.record_status
+         WHEN 'C' THEN merbran.transferred_branch_name
+         ELSE merbran.branch_name
+     END                                                           AS merchant_branch_name
+
+    -- BRANCH TRX (rep.fact_trx_branch)
+    ,ftb.cash_ordering_customer_id
+	,codc.customer_name AS cash_ordering_customer_name
+    ,ftb.terminal_id                                             AS branch_terminal_id
+    ,ftb.rfid_card_number
+    ,ftb.rfid_card_user
+
+    -- INCOMING / OUTGOING (rep.fact_trx_io)
+    ,fio.counterparty_value_date
+    ,fio.beneficiary_iban
+    ,fio.beneficiary_bank_id
+    ,fio.beneficiary_customer
+    ,fio.ordering_bank_id
+    ,fio.ordering_customer
+    ,fio.ordering_iban
+    ,fio.correspondent_bank_id
+    ,fio.creditor_address_1
+    ,fio.creditor_address_2
+    ,fio.creditor_address_3
+    ,fio.creditor_country
+    ,ctc.country                                                 AS creditor_country_name
+    ,ctc.country_all                                             AS creditor_country_all
+    ,ctc.retail_risk                                             AS creditor_country_retail_risk
+    ,ctc.corporate_risk                                          AS creditor_country_corporate_risk
+    ,fio.debtor_address_1
+    ,fio.debtor_address_2
+    ,fio.debtor_address_3
+    ,fio.debtor_country
+    ,ctd.country                                                 AS debtor_country_name
+    ,ctd.country_all                                             AS debtor_country_all
+    ,ctd.retail_risk                                             AS debtor_country_retail_risk
+    ,ctd.corporate_risk                                          AS debtor_country_corporate_risk
+    ,fio.charge_bearer
+    ,CAST(fio.charge_fee AS DECIMAL(19,2))                       AS charge_fee
+    ,CAST(fio.charge_fee_all AS DECIMAL(19,2))                   AS cbs_charge_fee_all
+	,CAST(fio.charge_fee * fxch.AllRate AS DECIMAL(19,2))        as charge_fee_all
+    ,fio.charge_ccy
+    ,chg_ccy.ccy_code                                            AS charge_ccy_code
+    ,fio.is_cross_bordered
+
+    -- + BIC (ref.bic_codes)
+    ,bic_ord.BANK_NAME                                           AS ordering_bank_name
+    ,bic_cor.BANK_NAME                                           AS correspondent_bank_name
+    ,bic_ben.BANK_NAME                                           AS beneficiary_bank_name
+
+    -- ADDED 06-Nov-2026 for rep.trx_summary_daily (not exposed by rpt.vw_fact_daily_trx_Secured)
+    ,CAST(fct.commission_fee * fxcm.EurRate AS DECIMAL(19,2))  AS commission_fee_eur
+    ,iuk.sector_branch_code                                      AS input_user_sector_code
+    ,iuk.sector_branch                                           AS input_user_sector
+    ,iuk.department_region_code                                  AS input_user_department_code
+    ,iuk.department_region                                       AS input_user_department
+
+FROM rep.fact_daily_trx AS fct
+
+-- Trx Type Rid
+LEFT JOIN ref.trx_type_rid    AS trt      ON  trt.id = fct.trx_type_id
+
+-- Fact tables
+LEFT JOIN rep.fact_trx_add    AS fta      ON  fta.trx_id_entry = fct.trx_id_entry
+-- CARD / ATM / POS / MERCHANT
+LEFT JOIN rep.fact_trx_card   AS ftc      ON  ftc.trx_id_entry = fct.trx_id_entry
+LEFT JOIN rep.dim_atm         AS datm     ON  datm.atm_key = ftc.terminal_key
+LEFT JOIN rep.dim_pos         AS dpos     ON  dpos.pos_key = ftc.terminal_key
+LEFT JOIN rep.dim_merchant    AS dmer     ON  dmer.app_reference = dpos.app_reference
+-- BRANCH TRX
+LEFT JOIN rep.fact_trx_branch AS ftb      ON  ftb.trx_id_entry = fct.trx_id_entry
+LEFT JOIN rep.dim_customer codc ON codc.customer_id = ftb.cash_ordering_customer_id and codc.is_current = 1
+-- INCOMING / OUTGOING
+LEFT JOIN  rep.fact_trx_io     AS fio      ON  fio.trx_id_entry = fct.trx_id_entry
+
+-- DEBIT
+LEFT JOIN rep.dim_customer    AS ddc      ON  ddc.customer_key = fct.debit_customer_key
+LEFT JOIN ref.DimMappClient   AS ddmc     ON  ddmc.id = ddc.client_id_type
+LEFT JOIN ref.user_rel        AS dur      ON  dur.old_id = ddc.crm_managing_id
+LEFT JOIN rep.dim_user        AS ddu      ON  ddu.flex_user_code = dur.flex_user_code
+                                                AND fct.book_dt BETWEEN ddu.effective_from AND ddu.effective_to
+LEFT JOIN ref.branches        AS dbran    ON  dbran.branch_code = ddu.branch_code
+                                                AND fct.book_dt BETWEEN dbran.effective_from AND dbran.effective_to
+LEFT JOIN ref.branches        AS adbran   ON  adbran.branch_code = fct.debit_acc_branch_id
+                                                AND fct.book_dt BETWEEN adbran.effective_from AND adbran.effective_to
+
+-- CREDIT
+LEFT JOIN rep.dim_customer    AS cdc      ON  cdc.customer_key = fct.credit_customer_key
+LEFT JOIN ref.DimMappClient   AS cdmc     ON  cdmc.id = cdc.client_id_type
+LEFT JOIN ref.user_rel        AS cur      ON  cur.old_id = cdc.crm_managing_id
+LEFT JOIN rep.dim_user        AS cdu      ON  cdu.flex_user_code = cur.flex_user_code
+                                                AND fct.book_dt BETWEEN cdu.effective_from AND cdu.effective_to
+LEFT JOIN ref.branches        AS cbran    ON  cbran.branch_code = cdu.branch_code
+                                                AND fct.book_dt BETWEEN cbran.effective_from AND cbran.effective_to
+LEFT JOIN ref.branches        AS acbran   ON  acbran.branch_code = fct.credit_acc_branch_id
+                                                AND fct.book_dt BETWEEN acbran.effective_from AND acbran.effective_to
+LEFT JOIN ref.branches        AS merbran   ON  merbran.branch_code = dmer.branch_code
+                                                AND fct.book_dt BETWEEN merbran.effective_from AND merbran.effective_to
+LEFT JOIN ref.branches        AS atmbran   ON  atmbran.branch_code = datm.branch_code
+                                                AND fct.book_dt BETWEEN atmbran.effective_from AND atmbran.effective_to
+-- Branches
+LEFT JOIN ref.branches        AS brn      ON  brn.branch_key = fct.branch_key
+
+-- Users
+LEFT JOIN rep.dim_user        AS iuk      ON  iuk.employee_key = fct.input_user_key
+LEFT JOIN rep.dim_user        AS vuk      ON  vuk.employee_key = fct.valid_user_key
+
+-- Exchange Rates
+LEFT JOIN ref.FactExRates     AS fxt      ON  fxt.RptDate = fct.book_dt
+                                                AND fxt.CcyDigCode = fct.trx_currency
+LEFT JOIN ref.FactExRates     AS fxcm     ON  fxcm.RptDate = fct.book_dt
+                                                AND fxcm.CcyDigCode = fct.commission_ccy
+LEFT JOIN ref.FactExRates     AS fxd      ON  fxd.RptDate = fct.book_dt
+                                                AND fxd.CcyDigCode = fct.debit_ccy
+LEFT JOIN ref.FactExRates     AS fxc      ON  fxc.RptDate = fct.book_dt
+                                                AND fxc.CcyDigCode = fct.credit_ccy
+LEFT JOIN ref.FactExRates     AS fxch      ON  fxch.RptDate = fct.book_dt
+                                                AND fxch.CcyDigCode = fio.charge_ccy
+
+-- Currencies
+LEFT JOIN
+(
+    SELECT
+         Ccy_Digit_Code
+        ,MIN(ccy_code) AS ccy_code
+    FROM ref.currency
+    GROUP BY Ccy_Digit_Code
+)                                 AS trx_ccy  ON  trx_ccy.Ccy_Digit_Code = fct.trx_currency
+LEFT JOIN
+(
+    SELECT
+         Ccy_Digit_Code
+        ,MIN(ccy_code) AS ccy_code
+    FROM ref.currency
+    GROUP BY Ccy_Digit_Code
+)                                 AS deb_ccy  ON  deb_ccy.Ccy_Digit_Code = fct.debit_ccy
+LEFT JOIN
+(
+    SELECT
+         Ccy_Digit_Code
+        ,MIN(ccy_code) AS ccy_code
+    FROM ref.currency
+    GROUP BY Ccy_Digit_Code
+)                                 AS cre_ccy  ON  cre_ccy.Ccy_Digit_Code = fct.credit_ccy
+LEFT JOIN
+(
+    SELECT
+         Ccy_Digit_Code
+        ,MIN(ccy_code) AS ccy_code
+    FROM ref.currency
+    GROUP BY Ccy_Digit_Code
+)                                 AS com_ccy  ON  com_ccy.Ccy_Digit_Code = fct.commission_ccy
+LEFT JOIN
+(
+    SELECT
+         Ccy_Digit_Code
+        ,MIN(ccy_code) AS ccy_code
+    FROM ref.currency
+    GROUP BY Ccy_Digit_Code
+)                                 AS chg_ccy  ON  chg_ccy.Ccy_Digit_Code = fio.charge_ccy
+
+-- Countries
+LEFT JOIN ref.country         AS cctc     ON  cctc.country_code = ftc.trx_country_code
+LEFT JOIN ref.country         AS ctc      ON  ctc.country_code = fio.creditor_country
+LEFT JOIN ref.country         AS ctd      ON  ctd.country_code = fio.debtor_country
+
+-- BIC CODES
+LEFT JOIN ref.bic_codes       AS bic_ord  ON  bic_ord.BIC_CODE = LEFT(fio.ordering_bank_id + REPLICATE('X', 11), 11)
+LEFT JOIN ref.bic_codes       AS bic_cor  ON  bic_cor.BIC_CODE = LEFT(fio.correspondent_bank_id + REPLICATE('X', 11), 11)
+LEFT JOIN ref.bic_codes       AS bic_ben  ON  bic_ben.BIC_CODE = LEFT(fio.beneficiary_bank_id + REPLICATE('X', 11), 11)
+
+GO
+
