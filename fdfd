@@ -28,7 +28,8 @@ CREATE OR ALTER     PROCEDURE [rep].[usp_rpt_trx_detailed]
     @ClientView     VARCHAR(10)    = 'TRX',      -- client type and CRM / KAM: 'TRX' as at the transaction, 'END' as at the end of the period
     @MainClientTypes NVARCHAR(4000) = NULL,      -- Internal Transfer: main client type list (| separated, 'Not assigned' = none)
     @PortfolioTypes NVARCHAR(4000) = NULL,       -- Internal Transfer: BCRM / BKAM / OTHER list
-    @ExcludeOwnAccounts BIT        = 0           -- Internal Transfer: 1 = leave out transfers between own accounts
+    @ExcludeOwnAccounts BIT        = 0,          -- Internal Transfer: 1 = leave out transfers between own accounts
+    @SearchText     NVARCHAR(200)  = NULL        -- Cash: customer name / ordering customer name / description
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -67,6 +68,7 @@ BEGIN
         SET @MainClientTypes = NULL;
     SET @PortfolioTypes     = NULLIF(@PortfolioTypes, N'');
     SET @ExcludeOwnAccounts = ISNULL(@ExcludeOwnAccounts, 0);
+    SET @SearchText         = NULLIF(TRIM(@SearchText), N'');   -- blank = no filter
 
     DECLARE @data_to date = (SELECT MAX(book_dt) FROM rep.trx_summary_daily);
     DECLARE @as_at   date = CASE WHEN @data_to IS NOT NULL AND @BookDateTo > @data_to THEN @data_to ELSE @BookDateTo END;
@@ -246,6 +248,11 @@ BEGIN
             AND a.trx_channel IN (SELECT s.value FROM STRING_SPLIT(@Channels, '|') AS s)
             AND (@CustomerID IS NULL OR @CustomerID = '' OR leg.Customer_ID = @CustomerID )
 			AND (NULLIF(TRIM(@customername), '') IS NULL OR leg.Customer_Name LIKE '%' + TRIM(@customername) + '%')
+            -- free text: at least one of the three fields contains it
+            AND (@SearchText IS NULL
+                 OR leg.Customer_Name             LIKE N'%' + @SearchText + N'%'
+                 OR a.cash_ordering_customer_name LIKE N'%' + @SearchText + N'%'
+                 OR a.trx_desc                    LIKE N'%' + @SearchText + N'%')
         OPTION (RECOMPILE);
 
         IF @ClientView = 'END'
