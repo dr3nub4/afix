@@ -1,0 +1,1456 @@
+USE [DataHub]
+GO
+
+/****** Object:  StoredProcedure [rep].[usp_rpt_trx_detailed]    Script Date: 12/23/2026 11:34:59 ******/
+SET ANSI_NULLS ON
+GO
+
+SET QUOTED_IDENTIFIER ON
+GO
+
+
+CREATE OR ALTER     PROCEDURE [rep].[usp_rpt_trx_detailed]
+    @Report         VARCHAR(30),                 -- see the list above
+    @Dataset        VARCHAR(30)    = 'MAIN',     -- 'MAIN' = the report's data; 'LIST_...' = a drop-down list
+    @BookDateFrom   DATE,                        -- every report
+    @BookDateTo     DATE,                        -- every report
+    @Subtypes       NVARCHAR(MAX)  = NULL,       -- trx_subtype list:        Cash @T, E-Banking @T, MT101 @Type
+    @DetailedTypes  NVARCHAR(MAX)  = NULL,       -- trx_detailed_type list:  SWIFT @Type   (E-Banking: optional)
+    @Channels       NVARCHAR(MAX)  = NULL,       -- channel list:            Cash @CH
+    @OnUs           NVARCHAR(100)  = NULL,       -- 'Yes' / 'No' list:       ATM @OnUs, POS @R
+	@Branches       NVARCHAR(MAX)  = NULL,       -- branch id list:          Branch @Branch
+    @InputUsers     NVARCHAR(MAX)  = NULL,       -- input user names list:   Branch @User
+    @CustomerID     NVARCHAR(100)  = NULL,       -- Cash ('' or NULL = all)
+    @Currency       NVARCHAR(4000) = NULL,       -- currency list:           High Value @Currency
+    @Amount         DECIMAL(18, 3) = NULL,       -- High Value @Amount
+    @customername   NVARCHAR(MAX) = NULL,
+    @SsrsUserName   NVARCHAR(128)  = NULL,       -- =User!UserID
+    @ClientView     VARCHAR(10)    = 'TRX',      -- client type and CRM / KAM: 'TRX' as at the transaction, 'END' as at the end of the period
+    @MainClientTypes NVARCHAR(4000) = NULL,      -- Internal Transfer: main client type list (| separated, 'Not assigned' = none)
+    @PortfolioTypes NVARCHAR(4000) = NULL,       -- Internal Transfer: BCRM / BKAM / OTHER list
+    @ExcludeOwnAccounts BIT        = 0           -- Internal Transfer: 1 = leave out transfers between own accounts
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @Report IS NULL OR @Dataset IS NULL
+       OR NOT (   (@Dataset IN ('MAIN', 'INFO') AND @Report IN ('HIGH_VALUE', 'CASH', 'INCOMING', 'OUTGOING', 'INTERNAL_TRANSFER', 'STANDING_ORDER', 'DIRECT_DEBIT', 'ATM',
+                                                     'BRANCH', 'EBANKING', 'MT101', 'POS', 'POS_ECOMMERCE', 'SMART_CASH', 'SWIFT', 'ECOMMERCE'))
+               OR (@Report = 'ATM'      AND @Dataset = 'LIST_ONUS')
+               OR (@Report = 'BRANCH'   AND @Dataset = 'LIST_INPUT_USER')
+               OR (@Report = 'EBANKING' AND @Dataset = 'LIST_SUBTYPE')
+               OR (@Report = 'SWIFT'    AND @Dataset = 'LIST_DETAILED_TYPE')
+               OR (@Report = 'OUTGOING' AND @Dataset IN ('LIST_DETAILED_TYPE', 'LIST_CHANNEL'))   -- ADDED
+               OR (@Report = 'INCOMING' AND @Dataset = 'LIST_DETAILED_TYPE')                      -- ADDED
+               OR (@Report = 'INTERNAL_TRANSFER' AND @Dataset IN ('LIST_SUBTYPE', 'LIST_MAINCLIENT_TYPE'))
+			   OR (@Report = 'BRANCH'   AND @Dataset = 'LIST_BRANCH'))
+        THROW 60040, 'rep.usp_rpt_trx: unknown @Report / @Dataset combination.', 1;
+
+    -- Drop-down lists set the identity too (they read the secured view) but do
+    -- not write an audit row: one row per report run, from the MAIN dataset.
+    DECLARE @write_log BIT = CASE WHEN @Dataset = 'MAIN' THEN 1 ELSE 0 END;
+
+    EXEC sec.usp_begin_report_session @report_code    = 'RPT_CTT',
+                                      @ssrs_user_name = @SsrsUserName,
+                                      @write_log      = @write_log;
+
+    /* Client type and CRM / KAM: 'END' = as at the end of the period = @BookDateTo, at most the last
+       loaded book date (the date the summary reports use for the same option). */
+    SET @ClientView         = CASE WHEN @ClientView IN ('END', 'TODAY') THEN 'END' ELSE 'TRX' END;
+    SET @MainClientTypes    = NULLIF(@MainClientTypes, N'');
+    -- Internal Transfer: every main type the prompt offers = no filter (same rule as rep.usp_rpt_trx_summary)
+    IF @Report = 'INTERNAL_TRANSFER' AND @MainClientTypes IS NOT NULL
+       AND NOT EXISTS (SELECT d.OBA_MAINCLIENT_TYPE FROM ref.DimMappClient AS d
+                       WHERE ISNULL(d.OBA_MAINCLIENT_TYPE_CODE, '') <> '103' AND d.OBA_MAINCLIENT_TYPE IS NOT NULL
+                       EXCEPT
+                       SELECT s.value FROM STRING_SPLIT(@MainClientTypes, '|') AS s)
+        SET @MainClientTypes = NULL;
+    SET @PortfolioTypes     = NULLIF(@PortfolioTypes, N'');
+    SET @ExcludeOwnAccounts = ISNULL(@ExcludeOwnAccounts, 0);
+
+    DECLARE @data_to date = (SELECT MAX(book_dt) FROM rep.trx_summary_daily);
+    DECLARE @as_at   date = CASE WHEN @data_to IS NOT NULL AND @BookDateTo > @data_to THEN @data_to ELSE @BookDateTo END;
+
+    IF @Dataset = 'INFO'
+    BEGIN
+        SELECT As_At_Date = CAST(@as_at AS datetime),
+               Data_To    = CAST(@data_to AS datetime);
+        RETURN;
+    END;
+
+    -- customers of the report rows -> client type and CRM / KAM as at @as_at (rep.usp_client_as_at)
+    CREATE TABLE #client_as_at
+    (
+        customer_key        bigint         NOT NULL PRIMARY KEY,
+        customer_name       nvarchar(400)  NULL,
+        client_id_type      varchar(50)    NULL,
+        crm_code            nvarchar(50)   NULL,
+        crm_name            nvarchar(400)  NULL,
+        crm_portfolio       nvarchar(100)  NULL,
+        crm_sector_code     nvarchar(100)  NULL,
+        crm_sector          nvarchar(400)  NULL,
+        crm_department_code nvarchar(100)  NULL,
+        crm_department      nvarchar(400)  NULL
+    );
+
+    -- client types, one row per id (same as rep.usp_rpt_trx_summary)
+    SELECT id                       = d.id,
+           OBA_MAINCLIENT_TYPE      = MAX(d.OBA_MAINCLIENT_TYPE),
+           OBA_CLIENT_TYPE          = MAX(d.OBA_CLIENT_TYPE),
+           OBA_SUBCLIENT_TYPE       = MAX(d.OBA_SUBCLIENT_TYPE),
+           OBA_MAINCLIENT_TYPE_CODE = MAX(d.OBA_MAINCLIENT_TYPE_CODE)
+    INTO #dmc
+    FROM ref.DimMappClient AS d
+    WHERE @ClientView = 'END'
+    GROUP BY d.id;
+
+    /*==========================================================================
+      REPORT DATA (@Dataset = 'MAIN'): one block per report script
+    ==========================================================================*/
+    /*-- HIGH_VALUE: Customer High Value Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'HIGH_VALUE'
+    BEGIN
+        SELECT
+
+                a.input_dt                                                              AS Input_Date
+               ,a.book_dt                                                               AS Book_Date
+               ,a.trx_subtype                                                           AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                     AS Transaction_Subtype_Name
+               ,a.trx_channel                                                               AS Channel
+               ,a.prod_desc_cbs                                                         AS Product_Description
+               ,a.trx_amount                                                            AS Transaction_Amount
+               ,a.trx_currency_code                                                     AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                     AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                      AS Transaction_Amount_EUR
+               ,isnull(a.commission_fee,'0.00')                                        AS Commission_Amount
+               ,CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code ELSE a.commission_ccy
+                END                                                                     AS Commission_Currency
+               ,isnull(a.commission_fee_all,'0.00')                                    AS Commission_Amount_ALL
+               ,a.debit_amount                                                          AS Debit_Amount
+               ,a.debit_account_id                                                      AS Debit_Account_ID
+               ,a.debit_ccy_code                                                             AS Debit_Account_Currency
+               ,a.debit_customer_id                                                     AS Debit_Customer_ID
+               ,a.debit_customer_name                                                   AS Debit_Customer_Name
+               ,a.debit_oba_mainclient_type                                                   AS Debit_Customer_Main_type
+               ,a.debit_oba_client_type                                                       AS Debit_Customer_Type
+               ,a.crm_managing_id_deb                                                   AS Debit_crm_managing_id
+               ,a.debit_crm_managing_name                                  AS Debit_crm_managing_name
+               ,a.credit_account_id                                                     AS Credit_Account_ID
+               ,a.credit_amount                                                         AS Credit_Amount
+               ,a.credit_ccy_code                                                             AS Credit_Account_Currency
+               ,a.credit_customer_id                                                    AS Credit_Customer_ID
+               ,a.credit_customer_name                                                  AS Credit_Customer_Name
+               ,a.credit_oba_mainclient_type                                                  AS Credit_Customer_Main_type
+               ,a.credit_oba_client_type                                                      AS credit_Customer_Type
+               ,a.crm_managing_id_cred                                                  AS Credit_crm_managing_id
+               ,a.credit_crm_managing_name                                  AS Credit_crm_managing_name
+               ,a.trx_id                                                                AS Transaction_id
+               ,a.debit_customer_key                                                   AS k_deb
+               ,a.credit_customer_key                                                  AS k_cre
+        INTO #r_hv
+
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+            AND a.client_activity=1
+            AND a.client_initiated=1
+            AND a.book_dt between  @BookDateFrom AND @BookDateTo
+            AND a.trx_amount > @Amount
+             and a.trx_currency_code   IN (SELECT s.value FROM STRING_SPLIT(@Currency, '|') AS s)
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_deb FROM #r_hv UNION SELECT k_cre FROM #r_hv) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Debit_Customer_Main_type  = md.OBA_MAINCLIENT_TYPE,
+                Debit_Customer_Type       = md.OBA_CLIENT_TYPE,
+                Debit_crm_managing_id     = ed.crm_code,
+                Debit_crm_managing_name   = ed.crm_name,
+                Credit_Customer_Main_type = mc.OBA_MAINCLIENT_TYPE,
+                credit_Customer_Type      = mc.OBA_CLIENT_TYPE,
+                Credit_crm_managing_id    = ec.crm_code,
+                Credit_crm_managing_name  = ec.crm_name
+            FROM #r_hv AS r
+            LEFT JOIN #client_as_at AS ed ON ed.customer_key = r.k_deb
+            LEFT JOIN #dmc          AS md ON md.id = ed.client_id_type
+            LEFT JOIN #client_as_at AS ec ON ec.customer_key = r.k_cre
+            LEFT JOIN #dmc          AS mc ON mc.id = ec.client_id_type;
+        END;
+
+        ALTER TABLE #r_hv DROP COLUMN k_deb, k_cre;
+        SELECT * FROM #r_hv;
+        RETURN;
+    END;
+
+    /*-- CASH: Customer Cash Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'CASH'
+    BEGIN
+        SELECT
+                a.input_dt                                                                                        AS Input_Date
+               ,a.book_dt                                                                                         AS Book_Date
+               ,a.trx_type                                                                                        AS Transaction_Main_Name
+               ,a.trx_subtype                                                                                     AS Transaction_Type_Name
+               ,a.trx_channel                                                                                         AS Transaction_Channel
+               ,a.trx_detailed_type                                                                               AS Transaction_SubType_Name
+               ,a.trx_branch_id                                                                                   AS Transaction_Branch_ID
+               ,a.trx_branch_name                                                                                AS Transaction_Branch_Name
+               ,a.trx_amount                                                                                      AS Transaction_Amount
+               ,a.trx_currency_code                                                                                     AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                                               AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                                                                                  AS Transaction_Amount_EUR
+               ,ISNULL(a.commission_fee,0.00)                                                                    AS Commission_Amount
+               ,CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END AS Commission_Currency
+               ,ISNULL(a.commission_fee_all,0.00)                                                                AS Commission_Amount_ALL
+               ,leg.Account_Branch                                                                                AS Account_Branch
+               ,leg.Account_ID                                                                                    AS Account_ID
+               ,leg.Account_Ccy_Code                                                                              AS Account_Currency
+               ,leg.Booked_amount                                                                                 AS Booked_amount
+               ,leg.Customer_ID                                                                                   AS Customer_ID
+               ,leg.Customer_Name                                                                                 AS Customer_Name
+               ,mm.OBA_MAINCLIENT_TYPE                                                                            AS Customer_Main_type
+               ,mm.oba_client_type                                                                                AS Customer_Type
+               ,leg.crm_managing_id                                                                               AS crm_managing_id
+               ,leg.crm_managing_name                                                                             AS crm_managing_name
+               ,a.trx_id
+               ,a.trx_desc
+               ,leg.Leg_Type                                                                                      AS Leg_Type -- 'Debit' / 'Credit';
+			   ,a.cash_ordering_customer_id
+			   ,a.cash_ordering_customer_name
+               ,leg.customer_key                                                       AS k_leg
+        INTO #r_cash
+
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        -- Pivot debit/credit into one row each per transaction
+        CROSS APPLY (VALUES
+            ('Debit',  a.debit_acc_branch_id,  a.debit_account_id,  a.debit_ccy_code,  a.debit_amount,  a.debit_customer_id,  a.debit_customer_name,  a.id_cl_deb, a.crm_managing_id_deb,  a.debit_crm_managing_name,  a.debit_customer_key),
+            ('Credit', a.credit_acc_branch_id, a.credit_account_id, a.credit_ccy_code, a.credit_amount, a.credit_customer_id, a.credit_customer_name, a.id_cl_cr,  a.crm_managing_id_cred, a.credit_crm_managing_name, a.credit_customer_key) )
+            leg (Leg_Type, Account_Branch, Account_ID, Account_Ccy_Code, Booked_amount, Customer_ID, Customer_Name, id_cl, crm_managing_id, crm_managing_name, customer_key)
+
+        -- client type of the leg's customer (LEFT JOIN: a customer whose client type is not mapped is kept)
+        LEFT JOIN ref.DimMappClient mm
+            ON mm.id = leg.id_cl
+
+        WHERE a.trx_status = 'V'
+            AND a.client_activity = 1
+            AND a.client_initiated = 1
+            AND a.trx_type_code = 'CSH'
+            AND leg.Customer_ID <> '010557227'
+            AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+            AND a.trx_subtype IN (SELECT s.value FROM STRING_SPLIT(@Subtypes, '|') AS s)
+            AND a.trx_channel IN (SELECT s.value FROM STRING_SPLIT(@Channels, '|') AS s)
+            AND (@CustomerID IS NULL OR @CustomerID = '' OR leg.Customer_ID = @CustomerID )
+			AND (NULLIF(TRIM(@customername), '') IS NULL OR leg.Customer_Name LIKE '%' + TRIM(@customername) + '%')
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_leg FROM #r_cash) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Customer_Main_type = ml.OBA_MAINCLIENT_TYPE,
+                Customer_Type      = ml.OBA_CLIENT_TYPE,
+                crm_managing_id    = el.crm_code,
+                crm_managing_name  = el.crm_name
+            FROM #r_cash AS r
+            LEFT JOIN #client_as_at AS el ON el.customer_key = r.k_leg
+            LEFT JOIN #dmc          AS ml ON ml.id = el.client_id_type;
+        END;
+
+        ALTER TABLE #r_cash DROP COLUMN k_leg;
+        SELECT * FROM #r_cash;
+        RETURN;
+    END;
+
+    /*-- INCOMING: Incoming Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'INCOMING'
+    BEGIN
+        SELECT
+          a.book_dt																						AS Book_Date,
+          a.value_dt																					AS Value_Date,
+          a.trx_subtype																					AS Transaction_Type_Name,
+          a.trx_detailed_type																			AS Transaction_Detailedtype_Name,   -- CHANGED: alias was Transaction_Subtype_Name
+          a.prod_code_cbs																				AS Transaction_ProductCode_Name,
+          a.trx_amount																					AS Transaction_Amount,
+          a.trx_currency_code																			AS Transaction_Currency,
+          a.fx_rate																						AS Exchange_Rate,
+          a.trx_amount_all_eod																			AS Transaction_Amount_ALL,
+          a.trx_amount_eur																				AS Transaction_Amount_EUR,
+          a.credit_acc_branch_id																		AS Credit_Account_Branch,
+          a.credit_acc_branch_name																		AS Credit_Account_Branch_Name,
+          a.credit_account_id																			AS Credit_Account_ID,
+          a.credit_ccy_code																				AS Credit_Account_Currency,
+          a.credit_customer_id																			AS Credit_Customer_ID,
+          a.credit_customer_name																		AS Credit_Customer_Name,
+          a.credit_oba_mainclient_type																	AS Credit_Customer_Main_type,
+          a.credit_oba_subclient_type																	AS Credit_Customer_SubType,
+          a.crm_managing_id_cred																		AS Credit_CRM_Managing_ID,
+          a.credit_crm_managing_name																	AS Credit_CRM_Managing_Name,
+          a.cred_crm_sector																				AS Sector_Branch,
+          a.beneficiary_iban																			AS Beneficiary_IBAN,
+          CONCAT(
+            a.creditor_address_1,
+            ' ',
+            a.creditor_address_2,
+            ' ',
+            a.creditor_address_3
+          )																								AS Creditor_Address,
+          a.correspondent_bank_id																		AS Correspondent_Bank_ID,
+          a.correspondent_bank_name																		AS Correspondent_Bank_Name, 
+          a.ordering_bank_id																			AS Ordering_Bank_ID,
+          a.ordering_bank_name																			AS Ordering_Bank_Name,
+          a.ordering_customer																			AS Ordering_Customer,
+          a.ordering_iban																				AS Ordering_iban,
+          CONCAT(
+            a.debtor_address_1,
+            ' ',
+            a.debtor_address_2,
+            ' ',
+            a.debtor_address_3
+          )																								AS Debtor_Address,
+          a.debtor_country_name																			AS Debtor_Country,
+          CASE
+            WHEN a.is_cross_bordered = 1 THEN 'Yes'
+            ELSE 'No'
+          END																							AS Is_Cross_Bordered,
+          a.trx_id																						AS Transaction_ID,
+          a.external_trx_id																				AS External_Transaction_ID,
+          a.charge_bearer																				AS Charge_bearer,
+          ISNULL(a.charge_fee_all, 0)																	AS Charge_fee_all,
+          ISNULL(a.charge_fee, 0)																		AS Charge_fee,
+          a.charge_ccy_code																				AS Charge_ccy,
+		  a.commission_fee                                                                              AS Commission_Amount,
+		  a.commission_fee_all                                                                          AS Commission_Amount_ALL,
+		  a.commission_ccy                                                                              AS Commission_Currency,
+          a.trx_desc																					AS Transaction_Description,
+          a.input_user_id																				AS Input_User_ID,
+          a.input_user_name																				AS Input_user_name,
+          a.valid_user_id																				AS Valid_User_ID,
+          a.valid_user_name																				AS Valid_User_Name,
+		  a.prod_desc_cbs																				AS Product_Description,
+          a.credit_customer_key                                                                         AS k_cre,
+		  a.initial_dts
+        INTO #r_inc
+        FROM
+          rpt.vw_fact_daily_trx_Secured a
+
+        WHERE
+          a.trx_status = 'V'
+          AND a.client_activity = '1'
+          AND a.client_initiated = '1'
+          AND a.trx_subtype_code = 'INC'
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+          -- ADDED: optional filters of Incoming Transactions Detailed (NULL / '' = all)
+          AND (@DetailedTypes IS NULL
+               OR ISNULL(a.trx_detailed_type, N'(Blank)') IN (SELECT d.value FROM STRING_SPLIT(@DetailedTypes, '|') AS d))
+          AND (NULLIF(TRIM(@CustomerID), '') IS NULL OR TRIM(a.credit_customer_id) = TRIM(@CustomerID))
+          AND (NULLIF(TRIM(@customername), '') IS NULL OR a.credit_customer_name LIKE '%' + TRIM(@customername) + '%')
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_cre FROM #r_inc) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Credit_Customer_Main_type = mc.OBA_MAINCLIENT_TYPE,
+                Credit_Customer_SubType   = mc.OBA_SUBCLIENT_TYPE,
+                Credit_CRM_Managing_ID    = ec.crm_code,
+                Credit_CRM_Managing_Name  = ec.crm_name,
+                Sector_Branch             = ec.crm_sector
+            FROM #r_inc AS r
+            LEFT JOIN #client_as_at AS ec ON ec.customer_key = r.k_cre
+            LEFT JOIN #dmc          AS mc ON mc.id = ec.client_id_type;
+        END;
+
+        ALTER TABLE #r_inc DROP COLUMN k_cre;
+        SELECT * FROM #r_inc;
+        RETURN;
+    END;
+
+    /*-- OUTGOING: Outgoing Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'OUTGOING'
+    BEGIN
+        SELECT  a.book_dt                                                                            AS Book_Date
+               ,a.value_dt                                                                           as Value_Date
+               ,a.trx_subtype                                                                        AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                                  AS Transaction_Detailedtype_Name   -- CHANGED: alias was Transaction_Subtype_Name
+               ,a.prod_code_cbs                                                                      AS Transaction_ProductCode_Name
+               ,a.trx_channel                                                                        as Transaction_Channel
+               ,a.trx_branch_id                                                                      AS Transaction_Branch_ID
+               ,a.trx_branch_name                                                                    AS Transaction_Branch_Name
+               ,a.trx_amount                                                                         AS Transaction_Amount
+               ,a.trx_currency_code                                                                  AS Transaction_Currency
+               ,a.fx_rate                                                                            AS Exchange_Rate
+               ,a.trx_amount_all_eod                                                                 AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                                                                     AS Transaction_Amount_EUR
+               ,a.debit_acc_branch_id                                                                AS Debit_Account_Branch
+               ,a.debit_acc_branch_name                                                              AS Debit_Account_Branch_Name
+               ,a.debit_account_id                                                                   AS Debit_Account_ID
+               ,a.debit_ccy_code                                                                     AS Debit_Account_Currency
+               ,a.debit_customer_id                                                                  AS Debit_Customer_ID
+               ,a.debit_customer_name                                                                AS Debit_Customer_Name
+               ,a.debit_oba_mainclient_type                                                          AS Debit_Customer_Main_type
+               ,a.debit_oba_subclient_type                                                           AS Debit_Customer_SubType
+               ,a.crm_managing_id_deb                                                                AS Debit_CRM_Managing_ID
+               ,a.debit_crm_managing_name                                                            AS Debit_CRM_Managing_Name
+               ,a.deb_crm_sector																	 AS Sector_Branch
+               ,a.ordering_iban                                                                      AS Ordering_IBAN
+               ,concat(a.debtor_address_1,' ',a.debtor_address_2,' ',a.debtor_address_3)             AS Debtor_Address
+               ,a.correspondent_bank_id                                                              as Correspondent_Bank_ID
+               ,a.correspondent_bank_name                                                            as Correspondent_Bank_Name
+               ,a.beneficiary_bank_id                                                                AS Beneficiary_Bank_ID
+               ,a.beneficiary_bank_name                                                              AS Beneficiary_Bank_Name
+               ,a.beneficiary_customer                                                               AS Beneficiary_Customer
+               ,a.beneficiary_iban                                                                   AS Beneficiary_IBAN
+               ,concat(a.creditor_address_1,' ',a.creditor_address_2,' ',a.creditor_address_3)       AS Creditor_Address
+               ,a.creditor_country_name                                                              AS Creditor_Country
+               ,CASE WHEN a.is_cross_bordered = '1' THEN 'Yes'  ELSE 'No' END Is_Cross_Bordered
+               ,a.trx_id                                                                             AS Transaction_ID
+               ,a.external_trx_id                                                                    AS External_Transaction_ID
+               ,a.charge_bearer                                                                      AS Charge_bearer
+               ,ISNULL(a.charge_fee_all, 0)															 AS Charge_fee_all
+			   ,ISNULL(a.charge_fee, 0)																 AS Charge_fee
+               ,a.charge_ccy_code                                                                    AS Charge_ccy
+			   ,a.commission_fee                                                                     AS Commission_Amount
+			   ,a.commission_fee_all                                                                 AS Commission_Amount_ALL
+			   ,a.commission_ccy                                                                     AS Commission_Currency
+               ,a.trx_desc                                                                           AS Transaction_Description
+               ,a.sec_ref_no                                                                         as Source_Code_Reference_no
+               ,a.counterparty_value_date                                                            as Counterparty_Value_Date
+               ,a.input_user_id                                                                      as Input_User_ID
+               ,a.input_user_name                                                                    AS Input_user_name
+               ,a.valid_user_id                                                                      AS Valid_User_ID
+               ,a.valid_user_name                                                                    AS Valid_user_name
+			   ,a.prod_desc_cbs																		 AS Product_Description
+               ,a.debit_customer_key                                                   AS k_deb
+        INTO #r_out
+
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+        AND a.client_activity = 1
+        AND a.client_initiated = 1
+        AND a.trx_subtype_code = 'OUT'
+        AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        -- ADDED: optional filters of Outgoing Transactions Detailed (NULL / '' = all)
+        AND (@DetailedTypes IS NULL
+             OR ISNULL(a.trx_detailed_type, N'(Blank)') IN (SELECT d.value FROM STRING_SPLIT(@DetailedTypes, '|') AS d))
+        AND (@Channels IS NULL
+             OR ISNULL(a.trx_channel, N'(Blank)') IN (SELECT c.value FROM STRING_SPLIT(@Channels, '|') AS c))
+        AND (NULLIF(TRIM(@CustomerID), '') IS NULL OR TRIM(a.debit_customer_id) = TRIM(@CustomerID))
+        AND (NULLIF(TRIM(@customername), '') IS NULL OR a.debit_customer_name LIKE '%' + TRIM(@customername) + '%')
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_deb FROM #r_out) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Debit_Customer_Main_type = md.OBA_MAINCLIENT_TYPE,
+                Debit_Customer_SubType   = md.OBA_SUBCLIENT_TYPE,
+                Debit_CRM_Managing_ID    = ed.crm_code,
+                Debit_CRM_Managing_Name  = ed.crm_name,
+                Sector_Branch            = ed.crm_sector
+            FROM #r_out AS r
+            LEFT JOIN #client_as_at AS ed ON ed.customer_key = r.k_deb
+            LEFT JOIN #dmc          AS md ON md.id = ed.client_id_type;
+        END;
+
+        ALTER TABLE #r_out DROP COLUMN k_deb;
+        SELECT * FROM #r_out;
+        RETURN;
+    END;
+
+    /*-- INTERNAL_TRANSFER: Customer Internal Transfer Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'INTERNAL_TRANSFER'
+    BEGIN
+        SELECT
+                a.input_dt                                                                                                                  AS Input_Date
+               ,a.book_dt                                                                                                                   AS Book_Date
+               ,a.trx_branch_id                                                                                                             AS Transaction_Branch_ID
+               ,a.trx_branch_name                                                                                                          AS Transaction_Branch_Name
+               ,a.trx_id                                                                                                                    AS Transaction_ID
+               ,a.trx_channel                                                                                                                   AS Channel
+               ,a.trx_subtype                                                                                                               AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                                                                         AS Transaction_Detailedtype_Name   -- CHANGED: alias was Transaction_Subtype_Name
+			   ,a.trx_desc_cbs                                                                                                              as Transaction_Description_CBS
+               ,a.trx_amount                                                                                                                AS Transaction_Amount
+               ,a.trx_currency_code                                                                                                         AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                                                                        AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                                   AS Transaction_Amount_EUR
+               ,a.commission_fee                                                                                                            AS Commission_Amount
+               ,CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END       AS Commission_Currency
+               ,a.commission_fee_all                                                                                                        AS Commission_Amount_ALL
+               ,a.debit_account_id                                                                                                          AS Debit_Account_ID
+               ,a.debit_customer_id                                                                                                         AS Debit_Customer_ID
+               ,a.debit_customer_name                                                                                                       AS Debit_Customer_Name
+               ,a.debit_amount                                                                                                              AS Debit_Amount
+               ,a.debit_ccy_code                                                                                                             AS Debit_Currency
+               ,a.debit_oba_mainclient_type                                                                                               AS Debit_Customer_Main_Type
+               ,a.debit_oba_subclient_type                                                                                                AS Debit_Customer_SubType
+               ,a.crm_managing_id_deb                                                                                                       AS Debit_CRM_CODE
+               ,a.debit_crm_managing_name                                                                                      AS Debit_CRM_NAME
+               ,a.credit_account_id                                                                                                         AS Credit_Account_ID
+               ,a.credit_customer_id                                                                                                        AS Credit_Customer_ID
+               ,a.credit_customer_name                                                                                                      AS Credit_Customer_Name
+               ,a.credit_amount                                                                                                             AS Credit_Amount
+               ,a.credit_ccy_code                                                                                                            AS Credit_Currency
+               ,a.credit_oba_mainclient_type                                                                                              AS Credit_Customer_Main_Type
+               ,a.credit_oba_subclient_type                                                                                               AS Credit_Customer_SubType
+               ,a.crm_managing_id_cred                                                                                                      AS Credit_CRM_CODE
+               ,a.credit_crm_managing_name                                                                                      AS Credit_CRM_NAME
+               ,a.input_user_id                                                                                                             AS Input_UserID
+               ,a.input_user_name                                                                                    AS Input_UserName
+               ,a.valid_user_id                                                                                                             AS Validate_UserID
+               ,a.valid_user_name                                                                                   AS Validate_User_Name
+               ,a.trx_desc                                                                                                                AS Transaction_Description
+               ,CASE a.rid_primary_client WHEN 'C' THEN a.credit_customer_id WHEN 'D' THEN a.debit_customer_id END                        AS Primary_Customer_ID
+               ,a.debit_customer_key                                                   AS k_deb
+               ,a.credit_customer_key                                                  AS k_cre
+               ,a.rid_primary_client                                                   AS p_role
+               ,a.pcl_oba_mainclient_type                                              AS p_main_type
+               ,CASE a.rid_primary_client WHEN 'C' THEN a.cred_crm_portfolio_type WHEN 'D' THEN a.deb_crm_portfolio_type END AS p_portfolio
+        INTO #r_it
+
+        FROM [rpt].[vw_fact_daily_trx_Secured] a
+
+        WHERE a.trx_status = 'V'
+            AND a.trx_type_code = 'INTT'
+            AND a.client_activity = '1'
+            AND a.trx_subtype_code not in ('BINT', 'LON', 'DEV')
+			AND a.pcl_oba_mainclient_type_code <> '103'
+            AND a.trx_subtype IN (SELECT s.value FROM STRING_SPLIT(@Subtypes, '|') AS s)
+			AND NOT (a.trx_detailed_type_code = 'SAL' AND a.credit_oba_subclient_type_code = '1010')
+               -- customer filters on the primary customer (the debit customer for every Internal Transfer type of the RID)
+               AND (
+                    NULLIF(TRIM(@customerid), '') IS NULL
+                    OR TRIM(CASE a.rid_primary_client WHEN 'C' THEN a.credit_customer_id WHEN 'D' THEN a.debit_customer_id END) = TRIM(@customerid)
+                )
+                AND (
+                    NULLIF(TRIM(@customername), '') IS NULL
+                    OR CASE a.rid_primary_client WHEN 'C' THEN a.credit_customer_name WHEN 'D' THEN a.debit_customer_name END LIKE '%' + TRIM(@customername) + '%'
+                )
+               AND (@ExcludeOwnAccounts = 0 OR ISNULL(a.is_same_cust, 0) = 0)
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_deb FROM #r_it UNION SELECT k_cre FROM #r_it) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            -- the primary customer takes its end-of-period position only if it is still a customer then (a main
+            -- type, not 103 = non-customer); otherwise it keeps its position at the transaction, the one that passed
+            -- the report's rule. The other customer of the transfer: always as at the end of the period, as before.
+            UPDATE r
+            SET Debit_Customer_Main_Type  = IIF(f.deb_end = 1, md.OBA_MAINCLIENT_TYPE, r.Debit_Customer_Main_Type),
+                Debit_Customer_SubType    = IIF(f.deb_end = 1, md.OBA_SUBCLIENT_TYPE,  r.Debit_Customer_SubType),
+                Debit_CRM_CODE            = IIF(f.deb_end = 1, ed.crm_code,            r.Debit_CRM_CODE),
+                Debit_CRM_NAME            = IIF(f.deb_end = 1, ed.crm_name,            r.Debit_CRM_NAME),
+                Credit_Customer_Main_Type = IIF(f.cre_end = 1, mc.OBA_MAINCLIENT_TYPE, r.Credit_Customer_Main_Type),
+                Credit_Customer_SubType   = IIF(f.cre_end = 1, mc.OBA_SUBCLIENT_TYPE,  r.Credit_Customer_SubType),
+                Credit_CRM_CODE           = IIF(f.cre_end = 1, ec.crm_code,            r.Credit_CRM_CODE),
+                Credit_CRM_NAME           = IIF(f.cre_end = 1, ec.crm_name,            r.Credit_CRM_NAME),
+                p_main_type               = CASE r.p_role WHEN 'C' THEN IIF(f.cre_end = 1, mc.OBA_MAINCLIENT_TYPE, r.p_main_type)
+                                                          WHEN 'D' THEN IIF(f.deb_end = 1, md.OBA_MAINCLIENT_TYPE, r.p_main_type) END,
+                p_portfolio               = CASE r.p_role WHEN 'C' THEN IIF(f.cre_end = 1, ec.crm_portfolio, r.p_portfolio)
+                                                          WHEN 'D' THEN IIF(f.deb_end = 1, ed.crm_portfolio, r.p_portfolio) END
+            FROM #r_it AS r
+            LEFT JOIN #client_as_at AS ed ON ed.customer_key = r.k_deb
+            LEFT JOIN #dmc          AS md ON md.id = ed.client_id_type
+            LEFT JOIN #client_as_at AS ec ON ec.customer_key = r.k_cre
+            LEFT JOIN #dmc          AS mc ON mc.id = ec.client_id_type
+            CROSS APPLY (SELECT deb_end = IIF(r.p_role = 'D' AND NOT (ISNULL(md.OBA_MAINCLIENT_TYPE_CODE, '103') <> '103'
+                                                                       AND md.OBA_MAINCLIENT_TYPE IS NOT NULL), 0, 1),
+                                cre_end = IIF(r.p_role = 'C' AND NOT (ISNULL(mc.OBA_MAINCLIENT_TYPE_CODE, '103') <> '103'
+                                                                       AND mc.OBA_MAINCLIENT_TYPE IS NOT NULL), 0, 1)) AS f;
+        END;
+
+        -- filters of the summary reports, on the primary customer, as at the transaction or the end of the period
+        DELETE FROM #r_it
+        WHERE NOT (    (@MainClientTypes IS NULL OR ISNULL(p_main_type, N'Not assigned') IN (SELECT s.value FROM STRING_SPLIT(@MainClientTypes, '|') AS s))
+                   AND (@PortfolioTypes  IS NULL OR CASE WHEN p_portfolio IN (N'BCRM', N'BKAM') THEN p_portfolio ELSE N'OTHER' END
+                                                    IN (SELECT s.value FROM STRING_SPLIT(@PortfolioTypes, '|') AS s)));
+
+        ALTER TABLE #r_it DROP COLUMN k_deb, k_cre, p_role, p_main_type, p_portfolio;
+        SELECT * FROM #r_it;
+        RETURN;
+    END;
+
+    IF @Dataset = 'MAIN' AND @Report IN ('STANDING_ORDER', 'DIRECT_DEBIT')
+    BEGIN
+        SELECT
+            a.input_dt                                             AS Input_Date,
+            a.book_dt                                               AS Book_Date,
+            a.trx_subtype                                            AS Transaction_Type_Name,
+            a.trx_detailed_type                                      AS Transaction_Subtype_Name,
+            a.trx_branch_id                                          AS Transaction_Branch_ID,
+            a.trx_amount                                             AS Transaction_Amount,
+            a.trx_currency_code                                            AS Transaction_Currency,
+            a.trx_amount_all_eod                                         AS Transaction_Amount_ALL,
+            a.trx_amount_eur                                 AS Transaction_Amount_EUR,
+            isnull(a.commission_fee, '0.00')                        AS Commission_Amount,
+            CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END AS Commission_Currency,
+            isnull(a.commission_fee_all, '0.00')                    AS Commission_Amount_ALL,
+            a.debit_acc_branch_id as Debit_Account_Branch,
+            a.debit_account_id as Debit_Account_ID,
+            a.debit_ccy_code    as Debit_Account_Currency,   -- FIX: was a.credit_ccy_code (the credit side's currency)
+            a.debit_amount as Debit_Amount,
+            a.debit_customer_id  as Debit_Customer_ID,
+            a.debit_customer_name as Debit_Customer_Name,
+            a.debit_oba_mainclient_type as Debit_Customer_Main_type,
+            a.debit_oba_client_type as Debit_Customer_Type,
+            a.crm_managing_id_deb as Debit_CRM_Code,
+            a.debit_crm_managing_name as Debit_CRM_Name,
+            a.credit_acc_branch_id as Credit_Account_Branch,
+            a.credit_account_id as Credit_Account_ID,
+            a.credit_ccy_code   as Credit_Account_Currency,
+            a.credit_amount as Credit_Amount,
+            a.credit_customer_id  as Credit_Customer_ID,
+            a.credit_customer_name as Credit_Customer_Name,
+            a.credit_oba_mainclient_type as Credit_Customer_Main_type,
+            a.credit_oba_client_type as credit_Customer_Type,
+            a.crm_managing_id_cred as Credit_CRM_Code,
+            a.credit_crm_managing_name AS Credit_CRM_NAME,
+            a.trx_id AS Transaction_id,
+            a.debit_customer_key  AS k_deb,
+            a.credit_customer_key AS k_cre
+        INTO #r_sodd
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+          AND a.trx_channel = 'AUTOMATIC'
+          AND ((@Report = 'STANDING_ORDER' AND a.trx_detailed_type_code = 'SO')
+            OR (@Report = 'DIRECT_DEBIT'   AND a.trx_detailed_type_code = 'UP'))
+          AND a.client_activity = '1'
+           AND a.client_initiated = '1'
+        and a.book_dt between @BookDateFrom and @BookDateTo
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_deb FROM #r_sodd UNION SELECT k_cre FROM #r_sodd) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Debit_Customer_Main_type  = md.OBA_MAINCLIENT_TYPE,
+                Debit_Customer_Type       = md.OBA_CLIENT_TYPE,
+                Debit_CRM_Code            = ed.crm_code,
+                Debit_CRM_Name            = ed.crm_name,
+                Credit_Customer_Main_type = mc.OBA_MAINCLIENT_TYPE,
+                credit_Customer_Type      = mc.OBA_CLIENT_TYPE,
+                Credit_CRM_Code           = ec.crm_code,
+                Credit_CRM_NAME           = ec.crm_name
+            FROM #r_sodd AS r
+            LEFT JOIN #client_as_at AS ed ON ed.customer_key = r.k_deb
+            LEFT JOIN #dmc          AS md ON md.id = ed.client_id_type
+            LEFT JOIN #client_as_at AS ec ON ec.customer_key = r.k_cre
+            LEFT JOIN #dmc          AS mc ON mc.id = ec.client_id_type;
+        END;
+
+        ALTER TABLE #r_sodd DROP COLUMN k_deb, k_cre;
+        SELECT * FROM #r_sodd;
+        RETURN;
+    END;
+
+    /*-- ATM: Customer ATM Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'ATM'
+    BEGIN
+        SELECT
+              a.input_dt                                                                 AS Input_Date
+             ,a.book_dt                                                                  AS Book_Date
+             ,CASE WHEN a.is_us_on_us = 1 THEN 'Yes'
+                   WHEN a.is_others_on_us = 1 THEN 'Yes' ELSE 'No' END                   AS On_Us_Indicator
+             ,a.trx_subtype                                                              AS Transaction_Type_Name
+             ,a.trx_detailed_type                                                        AS Transaction_Subtype_Name
+             ,a.trx_amount                                                               AS Transaction_Amount
+             ,a.trx_currency_code                                                                AS Transaction_Currency
+             ,a.trx_amount_all_eod                                                           AS Transaction_Amount_ALL
+             ,a.trx_amount_eur                                                          AS Transaction_Amount_EUR
+             ,ISNULL(a.commission_fee, 0.00)                                            AS Commission_Amount
+             , CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END AS Commission_Currency
+             ,ISNULL(a.commission_fee_all, 0.00)                                       AS Commission_Amount_ALL
+             ,leg.Account_Branch                                                        AS Account_Branch
+             ,leg.Account_Ccy_Code                                                      AS Account_Currency
+             ,leg.Account_ID                                                            AS Account_ID
+             ,ISNULL(leg.Settlement_Amount, a.trx_amount)                               AS Settlement_Amount
+             ,leg.Customer_ID                                                           AS Customer_ID
+             ,leg.customer_name                                                          AS Customer_Name
+             ,m.OBA_MAINCLIENT_TYPE                                                     AS OBA_MAINCLIENT_TYPE
+             ,m.oba_client_type                                                         AS OBA_Customer_Type
+             ,leg.crm_managing_id                                                        AS crm_managing_id
+             ,leg.crm_managing_name                                                     AS crm_managing_name
+             ,a.trx_id                                                                  AS Transaction_id
+             ,CASE WHEN a.is_us_on_us = 1 OR a.is_others_on_us = 1
+                   THEN a.card_terminal_id ELSE NULL END                                     AS ATM_id
+             ,CASE WHEN a.is_us_on_us = 1 OR a.is_others_on_us = 1
+                   THEN a.atm_cash_gl_account ELSE NULL END                                AS ATM_Gl_account
+             ,a.atm_terminal_address AS terminal_address   -- the RDL field is terminal_address
+             ,case when a.is_others_on_us=1 then 'Other On US'
+                   when  a.is_us_on_us=1 then 'Us on Us'
+                   else 'Us on Others' end as Issuer_Acquirer_Relationship
+
+         FROM rpt.vw_fact_daily_trx_Secured a
+         CROSS APPLY (VALUES (
+             CASE WHEN a.is_others_on_us = 1 then null
+                  when a.primary_cl_key =a.debit_customer_key THEN a.debit_acc_branch_id ELSE a.credit_acc_branch_id END,
+
+             CASE WHEN a.is_others_on_us = 1 then null
+                  WHEN a.primary_cl_key =a.debit_customer_key THEN a.debit_account_id     ELSE a.credit_account_id     END,
+
+             CASE WHEN a.is_others_on_us = 1 then null
+                  WHEN a.primary_cl_key =a.debit_customer_key THEN CASE WHEN a.debit_ccy  IS NOT NULL THEN a.debit_ccy_code  ELSE a.trx_currency_code END
+                                        ELSE CASE WHEN a.credit_ccy IS NOT NULL THEN a.credit_ccy_code ELSE a.trx_currency_code END END,
+             CASE WHEN a.is_others_on_us = 1 then null
+                  WHEN a.primary_cl_key =a.debit_customer_key THEN a.debit_amount         ELSE a.credit_amount         END,
+
+             CASE WHEN a.primary_cl_key =a.debit_customer_key THEN a.debit_customer_id    ELSE a.credit_customer_id    END,
+             CASE WHEN a.primary_cl_key =a.debit_customer_key THEN a.debit_customer_name   ELSE a.credit_customer_name   END,
+             CASE WHEN a.primary_cl_key =a.debit_customer_key THEN a.id_cl_deb   ELSE a.id_cl_cr   END,
+             CASE WHEN a.primary_cl_key =a.debit_customer_key THEN a.crm_managing_id_deb   ELSE a.crm_managing_id_cred   END,
+             CASE WHEN a.primary_cl_key =a.debit_customer_key THEN a.debit_crm_managing_name ELSE a.credit_crm_managing_name END
+         )) leg (Account_Branch, Account_ID, Account_Ccy_Code, Settlement_Amount, Customer_ID, Customer_Name, Customer_ID_Type, crm_managing_id, crm_managing_name )
+
+         LEFT JOIN ref.DimMappClient m
+             ON m.id = leg.Customer_ID_Type
+
+         WHERE a.trx_status = 'V'
+             AND a.trx_channel = 'ATM'
+         AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        AND (CASE WHEN a.is_us_on_us = 1 THEN 'Yes'
+                 WHEN a.is_others_on_us = 1 THEN 'Yes' ELSE 'No' END) IN (SELECT s.value FROM STRING_SPLIT(@OnUs, '|') AS s)
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+    /*-- BRANCH: Customer Branch Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'BRANCH'
+    BEGIN
+        SELECT
+                a.initial_dts                                                              AS Input_Date
+               ,a.book_dt                                                               AS Book_Date
+               ,a.trx_subtype                                                           AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                     AS Transaction_Subtype_Name
+               ,a.trx_branch_id                                                         AS Transaction_Branch_ID
+               ,a.trx_branch_name                                                      AS Transaction_Branch_Name
+               ,a.trx_amount                                                            AS Transaction_Amount
+               ,a.trx_currency_code                                                             AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                        AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                        AS Transaction_Amount_EUR
+               ,isnull(a.commission_fee,'0.00')                                        AS Commission_Amount
+               , CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END    AS Commission_Currency
+               ,isnull(a.commission_fee_all,'0.00')                                    AS Commission_Amount_ALL
+               ,a.debit_acc_branch_id                                                   AS Debit_Account_Branch
+               ,a.debit_account_id                                                      AS Debit_Account_ID
+               ,a.debit_ccy_code                                                             AS Debit_Account_Currency
+               ,a.debit_customer_id                                                     AS Debit_Customer_ID
+               ,a.debit_customer_name                                                   AS Debit_Customer_Name
+               ,a.debit_oba_mainclient_type                                                   AS Debit_Customer_Main_type
+               ,a.debit_oba_client_type                                                       AS Debit_Customer_Type
+               ,a.crm_managing_id_deb                                                   AS Debit_crm_managing_id
+               ,a.credit_acc_branch_id                                                  AS Credit_Account_Branch
+               ,a.credit_account_id                                                     AS Credit_Account_ID
+               ,a.credit_ccy_code                                                             AS Credit_Account_Currency
+               ,a.credit_customer_id                                                    AS Credit_Customer_ID
+               ,a.credit_customer_name                                                  AS Credit_Customer_Name
+               ,a.credit_oba_mainclient_type                                                  AS Credit_Customer_Main_type
+               ,a.credit_oba_client_type                                                      AS credit_Customer_Type
+               ,a.crm_managing_id_cred                                                  AS Credit_crm_managing_id
+               ,a.trx_id                                                                AS Transaction_id
+               ,CASE WHEN a.client_initiated = 1 THEN 'Yes'  ELSE 'No' END              AS Customer_Initiated_Indicator
+               ,a.cash_ordering_customer_id                                             AS Cash_ordering_customer_id
+			   ,a.cash_ordering_customer_name
+               ,a.input_user_id
+               ,a.input_user_name                               AS input_user_name
+               ,a.valid_user_id
+               ,a.valid_user_name                                AS valid_user_name
+               ,a.trx_desc                                                             AS Transaction_Description
+
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+          AND a.trx_channel = 'BRANCH'
+          AND a.client_activity = '1'
+          and a.client_initiated='1'
+          and a.trx_detailed_type_code<>'CPC'
+          and (a.debit_customer_id <> '010557227' or a.credit_customer_id <> '010557227')
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+		  AND a.trx_branch_id    IN (SELECT s.value FROM STRING_SPLIT(@Branches, '|') AS s) AND a.trx_branch_id <> '001'
+          AND a.input_user_name  IN (SELECT s.value FROM STRING_SPLIT(@InputUsers, '|') AS s )
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+    /*-- EBANKING: Customer E-Banking Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'EBANKING'
+    BEGIN
+        SELECT
+                a.input_dt                                                              AS Input_Date
+               ,a.book_dt                                                               AS Book_Date
+               ,a.trx_subtype                                                           AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                     AS Transaction_Subtype_Name
+               ,a.trx_amount                                                            AS Transaction_Amount
+               ,a.trx_currency_code                                                              AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                        AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                        AS Transaction_Amount_EUR
+               ,isnull(a.commission_fee,'0.00')                                        AS Commission_Amount
+               , CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END     AS Commission_Currency
+               ,isnull(a.commission_fee_all,'0.00')                                    AS Commission_Amount_ALL
+               ,a.debit_amount                                                          AS Debit_Amount
+               ,a.debit_account_id                                                      AS Debit_Account_ID
+               ,a.debit_acc_branch_id                                                   AS Debit_Account_Branch
+               ,a.debit_ccy_code                                                             AS Debit_Account_Currency
+               ,a.debit_customer_id                                                     AS Debit_Customer_ID
+               ,a.debit_customer_name                                                   AS Debit_Customer_Name
+               ,a.debit_oba_mainclient_type                                                   AS Debit_Customer_Main_type
+               ,a.debit_oba_client_type                                                       AS Debit_Customer_Type
+               ,a.crm_managing_id_deb                                                   AS Debit_crm_managing_id
+               ,a.debit_crm_managing_name                                  AS Debit_crm_managing_name
+               ,a.credit_acc_branch_id                                                  AS credit_acc_branch_id
+               ,a.credit_account_id                                                     AS Credit_Account_ID
+               ,a.credit_amount                                                         AS Credit_Amount
+               ,a.credit_ccy_code                                                             AS Credit_Account_Currency
+               ,a.credit_customer_id                                                    AS Credit_Customer_ID
+               ,a.credit_customer_name                                                  AS Credit_Customer_Name
+               ,a.credit_oba_mainclient_type                                                  AS Credit_Customer_Main_type
+               ,a.credit_oba_client_type                                                      AS credit_Customer_Type
+               ,a.crm_managing_id_cred                                                  AS Credit_crm_managing_id
+               ,a.credit_crm_managing_name                                 AS Credit_crm_managing_name
+               ,a.trx_id                                                                AS Transaction_id
+               ,a.trx_desc                                                           AS Transaction_Description
+               ,a.debit_customer_key                                                   AS k_deb
+               ,a.credit_customer_key                                                  AS k_cre
+        INTO #r_eb
+
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+            AND a.client_activity = '1'
+            AND a.client_initiated = '1'
+            AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+            AND  a.trx_channel = 'E-BANKING'
+
+            AND (@Subtypes      IS NULL OR a.trx_subtype       IN (SELECT s.value FROM STRING_SPLIT(@Subtypes, '|') AS s))   -- FIX: was b. (no alias b in this query)
+            
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_deb FROM #r_eb UNION SELECT k_cre FROM #r_eb) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Debit_Customer_Main_type  = md.OBA_MAINCLIENT_TYPE,
+                Debit_Customer_Type       = md.OBA_CLIENT_TYPE,
+                Debit_crm_managing_id     = ed.crm_code,
+                Debit_crm_managing_name   = ed.crm_name,
+                Credit_Customer_Main_type = mc.OBA_MAINCLIENT_TYPE,
+                credit_Customer_Type      = mc.OBA_CLIENT_TYPE,
+                Credit_crm_managing_id    = ec.crm_code,
+                Credit_crm_managing_name  = ec.crm_name
+            FROM #r_eb AS r
+            LEFT JOIN #client_as_at AS ed ON ed.customer_key = r.k_deb
+            LEFT JOIN #dmc          AS md ON md.id = ed.client_id_type
+            LEFT JOIN #client_as_at AS ec ON ec.customer_key = r.k_cre
+            LEFT JOIN #dmc          AS mc ON mc.id = ec.client_id_type;
+        END;
+
+        ALTER TABLE #r_eb DROP COLUMN k_deb, k_cre;
+        SELECT * FROM #r_eb;
+        RETURN;
+    END;
+
+    /*-- MT101: Customer MT101 Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'MT101'
+    BEGIN
+        SELECT
+
+                a.input_dt                                                              AS Input_Date
+               ,a.book_dt                                                               AS Book_Date
+               ,a.trx_subtype                                                           AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                     AS Transaction_Subtype_Name
+               ,a.trx_amount                                                            AS Transaction_Amount
+               ,a.trx_currency_code                                                              AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                        AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                        AS Transaction_Amount_EUR
+               ,isnull(a.commission_fee,'0.00')                                        AS Commission_Amount
+               ,CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END AS Commission_Currency
+               ,isnull(a.commission_fee_all,'0.00')                                    AS Commission_Amount_ALL
+               ,a.debit_account_id                                                      AS Debit_Account_ID
+               ,a.debit_ccy_code                                                             AS Debit_Account_Currency
+               ,a.debit_customer_id                                                     AS Debit_Customer_ID
+               ,a.debit_customer_name                                                   AS Debit_Customer_Name
+               ,a.debit_oba_mainclient_type                                                   AS Debit_Customer_Main_type
+               ,a.debit_oba_client_type                                                       AS Debit_Customer_Type
+               ,a.crm_managing_id_deb                                                   AS Debit_crm_managing_id
+               ,a.debit_crm_managing_name                                  AS Debit_crm_managing_name
+               ,a.credit_account_id                                                     AS Credit_Account_ID
+               ,a.credit_ccy_code                                                             AS Credit_Account_Currency
+               ,a.credit_customer_id                                                    AS Credit_Customer_ID
+               ,a.credit_customer_name                                                  AS Credit_Customer_Name
+               ,a.credit_oba_mainclient_type                                                  AS Credit_Customer_Main_type
+               ,a.credit_oba_client_type                                                      AS credit_Customer_Type
+               ,a.crm_managing_id_cred                                                  AS Credit_crm_managing_id
+               ,a.credit_crm_managing_name                                  AS Credit_crm_managing_name
+               ,a.trx_id                                                                AS Transaction_id
+               ,a.debit_customer_key                                                   AS k_deb
+               ,a.credit_customer_key                                                  AS k_cre
+        INTO #r_mt
+
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+            AND a.trx_channel = 'MT101'
+            AND a.client_activity = '1'
+            AND a.client_initiated = '1'
+            AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+            AND  a.trx_subtype IN (SELECT s.value FROM STRING_SPLIT(@Subtypes, '|') AS s)
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_deb FROM #r_mt UNION SELECT k_cre FROM #r_mt) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Debit_Customer_Main_type  = md.OBA_MAINCLIENT_TYPE,
+                Debit_Customer_Type       = md.OBA_CLIENT_TYPE,
+                Debit_crm_managing_id     = ed.crm_code,
+                Debit_crm_managing_name   = ed.crm_name,
+                Credit_Customer_Main_type = mc.OBA_MAINCLIENT_TYPE,
+                credit_Customer_Type      = mc.OBA_CLIENT_TYPE,
+                Credit_crm_managing_id    = ec.crm_code,
+                Credit_crm_managing_name  = ec.crm_name
+            FROM #r_mt AS r
+            LEFT JOIN #client_as_at AS ed ON ed.customer_key = r.k_deb
+            LEFT JOIN #dmc          AS md ON md.id = ed.client_id_type
+            LEFT JOIN #client_as_at AS ec ON ec.customer_key = r.k_cre
+            LEFT JOIN #dmc          AS mc ON mc.id = ec.client_id_type;
+        END;
+
+        ALTER TABLE #r_mt DROP COLUMN k_deb, k_cre;
+        SELECT * FROM #r_mt;
+        RETURN;
+    END;
+
+    /*-- POS: Customer POS Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'POS'
+    BEGIN
+        SELECT
+
+                a.input_dt                                                                             AS Input_Date
+               ,a.book_dt                                                                              AS Book_Date
+               ,CASE WHEN a.is_us_on_us = 1 THEN 'Yes'
+                     WHEN a.is_others_on_us = 1 THEN 'Yes'  ELSE 'No' END                              AS On_US_Indicator
+               ,a.trx_subtype                                                                          AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                                    AS Transaction_Subtype_Name
+               ,a.trx_amount                                                                           AS Transaction_Amount
+               ,a.trx_currency_code                                                                            AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                                       AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                                        AS Transaction_Amount_EUR
+               ,ISNULL(a.commission_fee,'0.00')                                                       AS Commission_Amount
+               ,CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END                  AS Commission_Currency
+               ,ISNULL(a.commission_fee_all,'0.00')                                                   AS Commission_Amount_ALL
+               ,case when a.[primary_client] = a.[credit_customer_id] then 'Credit Customer' else 'Debit Customer' end AS Commission_Charged_To
+               ,a.debit_account_id                                                                     AS Debit_Account_ID
+               ,a.debit_ccy_code                                                                            AS Debit_Currency
+               ,a.debit_amount                                                                         AS Debit_Amount
+               ,a.debit_customer_id                                                                    AS Debit_Customer_ID
+               ,a.debit_customer_name                                                                  AS Debit_Customer_Name   -- FIX: was a.debit_customer_id
+               ,a.credit_account_id                                                                    AS Credit_Account_ID
+               ,a.credit_ccy_code                                                                            AS Credit_Currency
+               ,a.credit_amount                                                                        AS Credit_Amount
+               ,a.credit_customer_id                                                                   AS Credit_Customer_ID
+               ,a.credit_customer_name                                                                 AS Credit_Customer_Name
+               ,a.credit_oba_mainclient_type                                                                 AS Credit_Customer_Main_type
+               ,a.credit_oba_client_type                                                                     AS Credit_Customer_Type
+               ,a.crm_managing_id_cred                                                                 AS Credit_crm_managing_id
+               ,a.credit_crm_managing_name                                                 AS Credit_crm_managing_name
+               ,a.trx_id                                                                               AS Transaction_id
+               ,CASE WHEN a.is_us_on_us = 1 OR a.is_others_on_us = 1 THEN a.pos_terminal_id  ELSE NULL END AS POS_Id
+               ,a.merchant_dba_name                                                                   AS Merchant_Name
+        ,case when a.is_us_on_us=1 then 'ON US'
+        when a.is_us_on_others=1 then 'ON US'
+        else 'OFF US' END AS  ISSUER
+
+        ,a.card_brand
+
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+            AND a.trx_channel = 'POS'
+            AND a.client_activity = '1'
+            AND a.client_initiated = '1'
+            AND a.trx_detailed_type_code <> 'PPM'
+            AND a.book_dt >= @BookDateFrom
+            AND a.book_dt < DATEADD(DAY, 1, @BookDateTo)
+            AND (CASE WHEN a.is_us_on_us = 1 THEN 'Yes'
+                     WHEN a.is_others_on_us = 1 THEN 'Yes'  ELSE 'No' END) IN (SELECT s.value FROM STRING_SPLIT(@OnUs, '|') AS s)
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+    /*-- POS_ECOMMERCE: Customer POS E-COMMERCE Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'POS_ECOMMERCE'
+    BEGIN
+        SELECT
+
+                a.input_dt                                                              AS Input_Date
+               ,a.book_dt                                                               AS Book_Date
+               ,a.trx_subtype                                                           AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                     AS Transaction_Subtype_Name
+               ,a.trx_amount                                                            AS Transaction_Amount
+               ,a.trx_currency_code                                                              AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                        AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                       AS Transaction_Amount_EUR
+               ,isnull(a.commission_fee,'0.00')                                        AS Commission_Amount
+               ,CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END AS Commission_Currency
+               ,isnull(a.commission_fee_all,'0.00')                                    AS Commission_Amount_ALL
+               ,a.debit_amount                                                          AS Debit_Amount
+               ,a.debit_account_id                                                      AS Debit_Account_ID
+               ,a.debit_ccy_code                                                             AS Debit_Account_Currency
+               ,a.debit_customer_id                                                     AS Debit_Customer_ID
+               ,a.debit_customer_name                                                   AS Debit_Customer_Name
+               ,a.debit_oba_mainclient_type                                                   AS Debit_Customer_Main_type
+               ,a.debit_oba_client_type                                                       AS Debit_Customer_Type
+               ,a.crm_managing_id_deb                                                   AS Debit_crm_managing_id
+               ,a.debit_crm_managing_name                                  AS Debit_crm_managing_name
+               ,a.trx_id                                                                AS Transaction_id
+               ,a.trx_desc                                                            as Transaction_Desc
+               ,a.debit_customer_key                                                   AS k_deb
+        INTO #r_pe
+
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+            AND a.trx_channel = 'POS/INTERNET'
+            AND a.client_activity = '1'
+            AND a.client_initiated = '1'
+            AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_deb FROM #r_pe) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Debit_Customer_Main_type = md.OBA_MAINCLIENT_TYPE,
+                Debit_Customer_Type      = md.OBA_CLIENT_TYPE,
+                Debit_crm_managing_id    = ed.crm_code,
+                Debit_crm_managing_name  = ed.crm_name
+            FROM #r_pe AS r
+            LEFT JOIN #client_as_at AS ed ON ed.customer_key = r.k_deb
+            LEFT JOIN #dmc          AS md ON md.id = ed.client_id_type;
+        END;
+
+        ALTER TABLE #r_pe DROP COLUMN k_deb;
+        SELECT * FROM #r_pe;
+        RETURN;
+    END;
+
+    /*-- SMART_CASH: Customer SMART CASH MACHINE Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'SMART_CASH'
+    BEGIN
+        SELECT
+                a.input_dt                                                              AS Input_Date
+               ,a.book_dt                                                               AS Book_Date
+               ,a.trx_subtype                                                           AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                     AS Transaction_Subtype_Name
+               ,a.trx_amount                                                            AS Transaction_Amount
+               ,a.trx_currency_code                                                              AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                        AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                                                AS Transaction_Amount_EUR
+			   ,a.trx_branch_id
+			   ,a.trx_branch_name
+               ,isnull(a.commission_fee,'0.00')                                        AS Commission_Amount
+               , CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END AS Commission_Currency
+               ,isnull(a.commission_fee_all,'0.00')                                    AS Commission_Amount_ALL
+               ,a.debit_account_id                                                      AS Debit_Account_ID
+			   ,a.debit_acc_branch_name
+               ,a.debit_ccy_code                                                             AS Debit_Account_Currency
+               ,a.debit_customer_id                                                     AS Debit_Customer_ID
+               ,a.debit_customer_name                                                   AS Debit_Customer_Name
+               ,a.debit_oba_mainclient_type                                                   AS Debit_Customer_Main_type
+               ,a.debit_oba_client_type                                                       AS Debit_Customer_Type
+               ,a.crm_managing_id_deb                                                   AS Debit_crm_managing_id
+               ,a.debit_crm_managing_name                                   AS Debit_crm_managing_name   -- FIX: was a.credit_crm_managing_name
+               ,a.credit_acc_branch_id
+			   ,a.credit_acc_branch_name
+               ,a.credit_account_id                                                     AS Credit_Account_ID
+               ,a.credit_ccy_code                                                             AS Credit_Account_Currency
+               ,a.credit_customer_id                                                    AS Credit_Customer_ID
+               ,a.credit_customer_name                                                  AS Credit_Customer_Name
+               ,a.credit_oba_mainclient_type                                                  AS Credit_Customer_Main_type
+               ,a.credit_oba_client_type                                                      AS credit_Customer_Type
+               ,a.crm_managing_id_cred                                                  AS Credit_crm_managing_id
+               ,a.credit_crm_managing_name                                 AS Credit_crm_managing_name
+               ,a.trx_id                                                                AS Transaction_id
+               ,a.trx_desc                                                            as Transaction_description
+               ,a.rfid_card_number
+               ,a.rfid_card_user
+               ,a.debit_customer_key                                                   AS k_deb
+               ,a.credit_customer_key                                                  AS k_cre
+        INTO #r_sc
+
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+            AND a.trx_channel = 'SMART CASH MACHINE'
+            AND a.client_activity = '1'
+            AND a.client_initiated = '1'
+           AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_deb FROM #r_sc UNION SELECT k_cre FROM #r_sc) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Debit_Customer_Main_type  = md.OBA_MAINCLIENT_TYPE,
+                Debit_Customer_Type       = md.OBA_CLIENT_TYPE,
+                Debit_crm_managing_id     = ed.crm_code,
+                Debit_crm_managing_name   = ed.crm_name,
+                Credit_Customer_Main_type = mc.OBA_MAINCLIENT_TYPE,
+                credit_Customer_Type      = mc.OBA_CLIENT_TYPE,
+                Credit_crm_managing_id    = ec.crm_code,
+                Credit_crm_managing_name  = ec.crm_name
+            FROM #r_sc AS r
+            LEFT JOIN #client_as_at AS ed ON ed.customer_key = r.k_deb
+            LEFT JOIN #dmc          AS md ON md.id = ed.client_id_type
+            LEFT JOIN #client_as_at AS ec ON ec.customer_key = r.k_cre
+            LEFT JOIN #dmc          AS mc ON mc.id = ec.client_id_type;
+        END;
+
+        ALTER TABLE #r_sc DROP COLUMN k_deb, k_cre;
+        SELECT * FROM #r_sc;
+        RETURN;
+    END;
+
+    /*-- SWIFT: Customer SWIFT Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'SWIFT'
+    BEGIN
+        SELECT
+
+                a.input_dt                                                              AS Input_Date
+               ,a.book_dt                                                               AS Book_Date
+               ,a.trx_subtype                                                           AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                     AS Transaction_Subtype_Name
+               ,a.trx_amount                                                            AS Transaction_Amount
+               ,a.trx_currency_code                                                              AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                        AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                        AS Transaction_Amount_EUR
+               ,isnull(a.commission_fee,'0.00')                                        AS Commission_Amount
+               , CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END AS Commission_Currency   -- commission_ccy = currency code (commission_ccy_code is the numeric code)
+               ,isnull(a.commission_fee_all,'0.00')                                    AS Commission_Amount_ALL
+               ,a.debit_account_id                                                      AS Debit_Account_ID
+               ,a.debit_ccy_code                                                             AS Debit_Account_Currency
+               ,a.debit_customer_id                                                     AS Debit_Customer_ID
+               ,a.debit_customer_name                                                   AS Debit_Customer_Name
+               ,a.debit_oba_mainclient_type                                                   AS Debit_Customer_Main_type
+               ,a.debit_oba_client_type                                                       AS Debit_Customer_Type
+               ,a.crm_managing_id_deb                                                   AS Debit_crm_managing_id
+               ,a.debit_crm_managing_name                                 AS Debit_crm_managing_name
+               ,a.credit_account_id                                                     AS Credit_Account_ID
+               ,a.credit_ccy_code                                                             AS Credit_Account_Currency
+               ,a.credit_customer_id                                                    AS Credit_Customer_ID
+               ,a.credit_customer_name                                                  AS Credit_Customer_Name
+               ,a.credit_oba_mainclient_type                                                  AS Credit_Customer_Main_type
+               ,a.credit_oba_client_type                                                      AS credit_Customer_Type
+               ,a.crm_managing_id_cred                                                  AS Credit_crm_managing_id
+               ,a.credit_crm_managing_name                                  AS Credit_crm_managing_name
+               ,a.trx_id                                                                AS Transaction_id
+                 ,a.trx_desc                                                            AS Transaction_Description   -- the RDL's DataField is Transaction_Description
+               ,a.debit_customer_key                                                   AS k_deb
+               ,a.credit_customer_key                                                  AS k_cre
+        INTO #r_sw
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+            AND a.trx_channel = 'SWIFT'
+            AND a.client_activity = '1'
+            AND a.client_initiated = '1'
+            AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+            AND ISNULL(a.trx_detailed_type, N'(Blank)') IN (SELECT s.value FROM STRING_SPLIT(@DetailedTypes, '|') AS s)
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_deb FROM #r_sw UNION SELECT k_cre FROM #r_sw) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Debit_Customer_Main_type  = md.OBA_MAINCLIENT_TYPE,
+                Debit_Customer_Type       = md.OBA_CLIENT_TYPE,
+                Debit_crm_managing_id     = ed.crm_code,
+                Debit_crm_managing_name   = ed.crm_name,
+                Credit_Customer_Main_type = mc.OBA_MAINCLIENT_TYPE,
+                credit_Customer_Type      = mc.OBA_CLIENT_TYPE,
+                Credit_crm_managing_id    = ec.crm_code,
+                Credit_crm_managing_name  = ec.crm_name
+            FROM #r_sw AS r
+            LEFT JOIN #client_as_at AS ed ON ed.customer_key = r.k_deb
+            LEFT JOIN #dmc          AS md ON md.id = ed.client_id_type
+            LEFT JOIN #client_as_at AS ec ON ec.customer_key = r.k_cre
+            LEFT JOIN #dmc          AS mc ON mc.id = ec.client_id_type;
+        END;
+
+        ALTER TABLE #r_sw DROP COLUMN k_deb, k_cre;
+        SELECT * FROM #r_sw;
+        RETURN;
+    END;
+
+    /*-- ECOMMERCE: Customer E-COMMERCE Transactions Detailed --*/
+    IF @Dataset = 'MAIN' AND @Report = 'ECOMMERCE'
+    BEGIN
+        SELECT
+
+                a.input_dt                                                              AS Input_Date
+               ,a.book_dt                                                               AS Book_Date
+               ,a.trx_subtype                                                           AS Transaction_Type_Name
+               ,a.trx_detailed_type                                                     AS Transaction_Subtype_Name
+               ,a.trx_amount                                                            AS Transaction_Amount
+               ,a.trx_currency_code                                                              AS Transaction_Currency
+               ,a.trx_amount_all_eod                                                        AS Transaction_Amount_ALL
+               ,a.trx_amount_eur                        AS Transaction_Amount_EUR
+               ,isnull(a.commission_fee,'0.00')                                        AS Commission_Amount
+               ,CASE WHEN a.commission_fee IS NULL OR a.commission_fee = 0.00 THEN a.trx_currency_code  ELSE a.commission_ccy END AS Commission_Currency
+               ,isnull(a.commission_fee_all,'0.00')                                    AS Commission_Amount_ALL
+               ,a.debit_account_id                                                      AS Debit_Account_ID
+               ,a.debit_amount                                                          AS Debit_Amount
+               ,a.debit_ccy_code                                                             AS Debit_Account_Currency
+               ,a.debit_customer_id                                                     AS Debit_Customer_ID
+               ,a.debit_customer_name                                                   AS Debit_Customer_Name
+               ,a.debit_oba_mainclient_type                                                   AS Debit_Customer_Main_type
+               ,a.debit_oba_client_type                                                       AS Debit_Customer_Type
+               ,a.crm_managing_id_deb                                                   AS Debit_crm_managing_id
+               ,a.debit_crm_managing_name                                 AS Debit_crm_managing_name
+               ,a.trx_id                                                                AS Transaction_id
+               ,a.trx_desc
+               ,a.debit_customer_key                                                   AS k_deb
+        INTO #r_ec
+
+        FROM rpt.vw_fact_daily_trx_Secured a
+
+        WHERE a.trx_status = 'V'
+            AND a.trx_channel = 'INTERNET'
+            AND a.client_activity = '1'
+            AND a.client_initiated = '1'
+        AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        OPTION (RECOMPILE);
+
+        IF @ClientView = 'END'
+        BEGIN
+            INSERT INTO #client_as_at (customer_key)
+            SELECT DISTINCT x.k FROM (SELECT k = k_deb FROM #r_ec) AS x WHERE x.k IS NOT NULL;
+
+            EXEC rep.usp_client_as_at @as_at = @as_at;
+
+            UPDATE r
+            SET Debit_Customer_Main_type = md.OBA_MAINCLIENT_TYPE,
+                Debit_Customer_Type      = md.OBA_CLIENT_TYPE,
+                Debit_crm_managing_id    = ed.crm_code,
+                Debit_crm_managing_name  = ed.crm_name
+            FROM #r_ec AS r
+            LEFT JOIN #client_as_at AS ed ON ed.customer_key = r.k_deb
+            LEFT JOIN #dmc          AS md ON md.id = ed.client_id_type;
+        END;
+
+        ALTER TABLE #r_ec DROP COLUMN k_deb;
+        SELECT * FROM #r_ec;
+        RETURN;
+    END;
+
+    /*==========================================================================
+      DROP-DOWN LISTS (@Dataset <> 'MAIN'): report parameters whose available
+      values come from the secured view, so they need the viewer's identity too
+    ==========================================================================*/
+
+    /*-- ATM / LIST_ONUS: dataset 'DataSet1' in Customer_ATM_Transactions_Detailed --*/
+    IF @Report = 'ATM' AND @Dataset = 'LIST_ONUS'
+    BEGIN
+        SELECT DISTINCT
+            CASE WHEN a.is_us_on_us = 1 THEN 'Yes'
+                 WHEN a.is_others_on_us = 1 THEN 'Yes'
+                 ELSE 'No' END                                 AS On_Us_Indicator
+        FROM rpt.vw_fact_daily_trx_Secured a
+        WHERE a.trx_status = 'V'
+          AND a.trx_channel = 'ATM'
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+    /*-- INTERNAL_TRANSFER / LIST_SUBTYPE: the transaction types of the report, from the RID (same scope
+         as the report: Internal Transfer, client activity, sub type not BINT / LON / DEV) --*/
+    IF @Report = 'INTERNAL_TRANSFER' AND @Dataset = 'LIST_SUBTYPE'
+    BEGIN
+        SELECT DISTINCT
+            r.trx_subtype                                      AS Transaction_Type_Name
+        FROM ref.trx_type_rid AS r
+        WHERE r.trx_type_code = 'INTT'
+          AND r.client_activity = 1
+          AND r.trx_subtype_code NOT IN ('BINT', 'LON', 'DEV')
+          AND r.trx_subtype IS NOT NULL
+        ORDER BY Transaction_Type_Name;
+        RETURN;
+    END;
+
+    /*-- INTERNAL_TRANSFER / LIST_MAINCLIENT_TYPE: same list as rep.usp_rpt_trx_summary --*/
+    IF @Report = 'INTERNAL_TRANSFER' AND @Dataset = 'LIST_MAINCLIENT_TYPE'
+    BEGIN
+        SELECT Main_Client_Type
+        FROM (SELECT DISTINCT Main_Client_Type = OBA_MAINCLIENT_TYPE FROM ref.DimMappClient
+              WHERE ISNULL(OBA_MAINCLIENT_TYPE_CODE, '') <> '103'     -- no row shows a non-customer, and a
+                AND OBA_MAINCLIENT_TYPE IS NOT NULL) AS x             -- customer always has a main type: not offered
+        ORDER BY Main_Client_Type;
+        RETURN;
+    END;
+
+    IF @Report = 'OUTGOING' AND @Dataset = 'LIST_DETAILED_TYPE'
+    BEGIN
+        SELECT DISTINCT
+            ISNULL(a.trx_detailed_type, N'(Blank)')            AS Transaction_Detailedtype_Name
+        FROM rpt.vw_fact_daily_trx_Secured a
+        WHERE a.trx_status = 'V'
+          AND a.client_activity = 1
+          AND a.client_initiated = 1
+          AND a.trx_subtype_code = 'OUT'
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        ORDER BY Transaction_Detailedtype_Name
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+    /*-- OUTGOING / LIST_CHANNEL: 'Channel' drop-down of Outgoing Transactions Detailed               -- ADDED --*/
+    IF @Report = 'OUTGOING' AND @Dataset = 'LIST_CHANNEL'
+    BEGIN
+        SELECT DISTINCT
+            ISNULL(a.trx_channel, N'(Blank)')                  AS Transaction_Channel
+        FROM rpt.vw_fact_daily_trx_Secured a
+        WHERE a.trx_status = 'V'
+          AND a.client_activity = 1
+          AND a.client_initiated = 1
+          AND a.trx_subtype_code = 'OUT'
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        ORDER BY Transaction_Channel
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+    IF @Report = 'INCOMING' AND @Dataset = 'LIST_DETAILED_TYPE'
+    BEGIN
+        SELECT DISTINCT
+            ISNULL(a.trx_detailed_type, N'(Blank)')            AS Transaction_Detailedtype_Name
+        FROM rpt.vw_fact_daily_trx_Secured a
+        WHERE a.trx_status = 'V'
+          AND a.client_activity = '1'
+          AND a.client_initiated = '1'
+          AND a.trx_subtype_code = 'INC'
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        ORDER BY Transaction_Detailedtype_Name
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+    IF @Report = 'BRANCH' AND @Dataset = 'LIST_BRANCH'
+    BEGIN
+        SELECT
+            a.trx_branch_id                                    AS Branch_ID,
+            MAX(a.trx_branch_name)                             AS Branch_Name,
+            CONCAT(a.trx_branch_id, ' - ', MAX(a.trx_branch_name)) AS Branch_Label
+        FROM rpt.vw_fact_daily_trx_Secured a
+        WHERE a.trx_status = 'V'
+          AND a.trx_channel = 'BRANCH'
+          AND a.client_activity = '1'
+          and a.client_initiated='1'
+          and a.trx_detailed_type_code<>'CPC'
+          and (a.debit_customer_id <> '010557227' or a.credit_customer_id <> '010557227')
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+          AND a.trx_branch_id <> '001'      -- as in the report
+        GROUP BY a.trx_branch_id
+        ORDER BY a.trx_branch_id
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+    IF @Report = 'BRANCH' AND @Dataset = 'LIST_INPUT_USER'
+    BEGIN
+        SELECT DISTINCT
+            a.input_user_name                                  AS Input_User_Name
+        FROM rpt.vw_fact_daily_trx_Secured a
+        WHERE a.trx_status = 'V'
+          AND a.trx_channel = 'BRANCH'
+          AND a.client_activity = '1'
+          and a.client_initiated='1'
+          and a.trx_detailed_type_code<>'CPC'
+          and (a.debit_customer_id <> '010557227' or a.credit_customer_id <> '010557227')
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+		  AND a.trx_branch_id IN (SELECT s.value FROM STRING_SPLIT(@Branches, '|') AS s)
+          AND a.trx_branch_id <> '001'      -- as in the report
+          
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+    /*-- EBANKING / LIST_SUBTYPE: dataset 'Type' in Customer_E-Banking_Transactions_Detailed --*/
+    IF @Report = 'EBANKING' AND @Dataset = 'LIST_SUBTYPE'
+    BEGIN
+        SELECT DISTINCT
+            a.trx_subtype                                      AS Transaction_Type_Name
+        FROM rpt.vw_fact_daily_trx_Secured a
+        WHERE a.trx_status = 'V'
+          AND a.trx_channel = 'E-BANKING'
+          AND a.client_activity = '1'
+          and a.client_initiated= '1'
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+    /*-- SWIFT / LIST_DETAILED_TYPE: dataset 'DataSet1' in Customer_SWIFT_Transactions_Detailed --*/
+    IF @Report = 'SWIFT' AND @Dataset = 'LIST_DETAILED_TYPE'
+    BEGIN
+        SELECT DISTINCT
+            ISNULL(a.trx_detailed_type, N'(Blank)')            AS Transaction_Type_Name
+        FROM rpt.vw_fact_daily_trx_Secured a
+        WHERE a.trx_status = 'V'
+          AND a.trx_channel = 'SWIFT'
+          AND a.client_activity = '1'
+          and a.client_initiated= '1'
+          AND a.book_dt BETWEEN @BookDateFrom AND @BookDateTo
+        OPTION (RECOMPILE);
+        RETURN;
+    END;
+
+END;
+GO
