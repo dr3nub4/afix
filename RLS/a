@@ -1,17 +1,18 @@
 /*==============================================================================
-  STEP 5 - CONFIGURATION DATA FILE 07                       (READ-ONLY)
-  Builds INSERT scripts for 18 tables: the 16 authored sec configuration tables,
-  ref.trx_type_rid and ref.DimMappClient. It reads no other table.
+  STEP 6 - PERMISSIONS FILE 09                              (READ-ONLY)
+  Owners, roles, users, role members, grants and denies for the 122 objects,
+  their schemas and the database. Reads the system catalog, plus login_name from
+  sec.trusted_caller (to number people the same way as in file 07).
 
-  Not included: employee, user_*, condition_set_member, customer_class_member,
-  customer_portfolio, access_log, refresh_log (people, customers and logs).
-  created_by, approved_by and owner_name are written as REDACTED.
+  Personal logins (two letters and six digits) are replaced by <EMPLOYEE_n>.
+  No passwords, password hashes or SIDs are read.
 
   Writes only to table variables, which disappear when the script ends.
 
   Run the whole file at once (F5), results to grid. Two grids come back:
     Grid 1  one row. Click the blue cell to open the file.
-    Grid 2  rows per table, and values to look at before you share the file.
+    Grid 2  summary and points to check. READ IT BEFORE YOU PASTE IT: it shows
+            the user names that were kept, so that you can spot a person's name.
 ==============================================================================*/
 USE [DataHub];
 SET NOCOUNT ON;
@@ -22,333 +23,342 @@ BEGIN
     RETURN;
 END;
 
+/*-- If grid 2 shows a person's name under "name kept as it is", remove the two
+     dashes below, type the name exactly as shown, and run the script again. ---*/
+DECLARE @hide TABLE (name nvarchar(128) NOT NULL PRIMARY KEY);
+-- INSERT @hide (name) VALUES (N'DOMAIN\name'), (N'name');
+
+/*-- The 122 objects -----------------------------------------------------------*/
+DECLARE @list TABLE (object_name nvarchar(300) NOT NULL PRIMARY KEY);
+INSERT @list (object_name) VALUES
+    (N'[dbo].[COSTUMER_MAX_TRN_TOTAL_OBLIGATION]'),
+    (N'[dbo].[Client_Detailed_Information]'),
+    (N'[dbo].[DimTDDaily]'),
+    (N'[dbo].[FactDepositsDaily]'),
+    (N'[dbo].[FtpLoansAvgBal]'),
+    (N'[dbo].[LoanInventoryView]'),
+    (N'[dbo].[Loan_Inventory_Final]'),
+    (N'[dbo].[Loan_Inventory_Final_Upload]'),
+    (N'[dbo].[Loan_Repayment_Account]'),
+    (N'[dbo].[M1290HousingRatio]'),
+    (N'[dbo].[M630CashLoansRatio]'),
+    (N'[dbo].[M630MSELoansRatio]'),
+    (N'[dbo].[OverrideCashLoansRate]'),
+    (N'[dbo].[PISecuredOverrideRate ]'),
+    (N'[dbo].[RiskVintageIndicator]'),
+    (N'[dbo].[SensitiveStockRatio]'),
+    (N'[dbo].[Syndicated_Loans]'),
+    (N'[dbo].[TotalLoans3monthsDisb]'),
+    (N'[dbo].[retail_pro_vsb_clients_his_flex]'),
+    (N'[ref].[Currency]'),
+    (N'[ref].[DimMappClient]'),
+    (N'[ref].[DimMappDeposits]'),
+    (N'[ref].[DimMappLoans]'),
+    (N'[ref].[FactExRates]'),
+    (N'[ref].[bic_codes]'),
+    (N'[ref].[branches]'),
+    (N'[ref].[country]'),
+    (N'[ref].[date]'),
+    (N'[ref].[trx_type_rid]'),
+    (N'[ref].[user_rel]'),
+    (N'[rep].[dim_atm]'),
+    (N'[rep].[dim_customer]'),
+    (N'[rep].[dim_merchant]'),
+    (N'[rep].[dim_pos]'),
+    (N'[rep].[dim_user]'),
+    (N'[rep].[fact_daily_trx]'),
+    (N'[rep].[fact_trx_add]'),
+    (N'[rep].[fact_trx_branch]'),
+    (N'[rep].[fact_trx_card]'),
+    (N'[rep].[fact_trx_io]'),
+    (N'[rep].[trx_summary_daily]'),
+    (N'[rep].[usp_client_as_at]'),
+    (N'[rep].[usp_report_access_banner]'),
+    (N'[rep].[usp_rpt_active_clients]'),
+    (N'[rep].[usp_rpt_deposits_inventory]'),
+    (N'[rep].[usp_rpt_fact_daily_trx]'),
+    (N'[rep].[usp_rpt_io_trx_summary]'),
+    (N'[rep].[usp_rpt_loans]'),
+    (N'[rep].[usp_rpt_routing]'),
+    (N'[rep].[usp_rpt_trx_analysis]'),
+    (N'[rep].[usp_rpt_trx_detailed]'),
+    (N'[rep].[usp_rpt_trx_summary]'),
+    (N'[rpt].[vw_Routing]'),
+    (N'[rpt].[vw_Routing_Secured]'),
+    (N'[rpt].[vw_TotalLoans3monthsDisb]'),
+    (N'[rpt].[vw_TotalLoans3monthsDisb_Secured]'),
+    (N'[rpt].[vw_activ_client_daily]'),
+    (N'[rpt].[vw_daily_active_clients_Secured]'),
+    (N'[rpt].[vw_dim_map_client]'),
+    (N'[rpt].[vw_fact_daily_deposits]'),
+    (N'[rpt].[vw_fact_daily_deposits_Secured]'),
+    (N'[rpt].[vw_fact_daily_loans_Secured]'),
+    (N'[rpt].[vw_fact_daily_trx]'),
+    (N'[rpt].[vw_fact_daily_trx_Secured]'),
+    (N'[rpt].[vw_retail_risk_vintage_indicators]'),
+    (N'[rpt].[vw_retail_risk_vintage_indicators_Secured]'),
+    (N'[rpt].[vw_retail_risk_vintage_indicators_dashboard]'),
+    (N'[rpt].[vw_retail_risk_vintage_indicators_dashboard_Secured]'),
+    (N'[rpt].[vw_trx_summary_daily_Secured]'),
+    (N'[sec].[access_log]'),
+    (N'[sec].[access_rule]'),
+    (N'[sec].[access_rule_clause]'),
+    (N'[sec].[actor_scope]'),
+    (N'[sec].[column_role]'),
+    (N'[sec].[condition]'),
+    (N'[sec].[condition_set]'),
+    (N'[sec].[condition_set_member]'),
+    (N'[sec].[condition_value]'),
+    (N'[sec].[customer_class]'),
+    (N'[sec].[customer_class_member]'),
+    (N'[sec].[customer_class_term]'),
+    (N'[sec].[customer_portfolio]'),
+    (N'[sec].[customer_source_column]'),
+    (N'[sec].[employee]'),
+    (N'[sec].[fn_access_decision]'),
+    (N'[sec].[fn_access_decision_for]'),
+    (N'[sec].[fn_actor_scope_branches_for]'),
+    (N'[sec].[fn_actor_scope_members_for]'),
+    (N'[sec].[fn_condition_set_members]'),
+    (N'[sec].[fn_current_employee]'),
+    (N'[sec].[fn_generate_report_view]'),
+    (N'[sec].[fn_matched_rules_for]'),
+    (N'[sec].[fn_normalise_login]'),
+    (N'[sec].[fn_resolve_login]'),
+    (N'[sec].[fn_rule_matrix]'),
+    (N'[sec].[fn_rule_matrix_for]'),
+    (N'[sec].[fn_scope_values]'),
+    (N'[sec].[fn_scope_values_for]'),
+    (N'[sec].[login_alias]'),
+    (N'[sec].[predicate_type]'),
+    (N'[sec].[refresh_log]'),
+    (N'[sec].[report]'),
+    (N'[sec].[report_column]'),
+    (N'[sec].[trusted_caller]'),
+    (N'[sec].[user_access]'),
+    (N'[sec].[user_attribute]'),
+    (N'[sec].[user_attribute_def]'),
+    (N'[sec].[user_rule_matrix]'),
+    (N'[sec].[user_scope_value]'),
+    (N'[sec].[usp_begin_report_session]'),
+    (N'[sec].[usp_deploy_report_view]'),
+    (N'[sec].[usp_explain_access]'),
+    (N'[sec].[usp_log_report_access]'),
+    (N'[sec].[usp_refresh_all]'),
+    (N'[sec].[usp_refresh_condition_membership]'),
+    (N'[sec].[usp_refresh_customer_class]'),
+    (N'[sec].[usp_refresh_customer_portfolio]'),
+    (N'[sec].[usp_refresh_employee_directory]'),
+    (N'[sec].[usp_refresh_user_access]'),
+    (N'[sec].[usp_validate_configuration]'),
+    (N'[tst].[routing_monthly]'),
+    (N'[tst].[usp_rpt_trx_detailed]');
+
 DECLARE @nl nchar(1) = NCHAR(10);
-DECLARE @comma_nl nvarchar(2) = N',' + NCHAR(10);
+DECLARE @o TABLE (object_id int NOT NULL PRIMARY KEY);
+INSERT @o (object_id) SELECT o.object_id FROM @list AS l JOIN sys.objects AS o ON o.object_id = OBJECT_ID(l.object_name);
 
-/*-- Tables in the order the INSERTs must run (parents first) ------------------*/
-DECLARE @tab TABLE (tab_no int NOT NULL PRIMARY KEY, tab nvarchar(300) NOT NULL, cols nvarchar(max) NOT NULL);
-INSERT @tab (tab_no, tab, cols) VALUES
-    (1, N'[sec].[column_role]', N'[column_role], [description]'),
-    (2, N'[sec].[customer_source_column]', N'[source_column], [description]'),
-    (3, N'[sec].[user_attribute_def]', N'[attribute_code], [source_column], [description], [is_active]'),
-    (4, N'[sec].[condition_set]', N'[condition_set_code], [set_kind], [description], [is_active]'),
-    (5, N'[sec].[customer_class]', N'[customer_class_code], [description], [is_active]'),
-    (6, N'[sec].[report]', N'[report_code], [display_name], [report_group], [base_object], [secured_object], [is_active], [owner_name], [created_utc]'),
-    (7, N'[sec].[login_alias]', N'[login_name], [flex_user_code], [note], [created_by], [created_utc], [is_active]'),
-    (8, N'[sec].[trusted_caller]', N'[login_name], [purpose], [approved_by], [is_active]'),
-    (9, N'[sec].[predicate_type]', N'[predicate_type], [column_role], [resolves_from], [description]'),
-    (10, N'[sec].[condition]', N'[condition_set_code], [attribute_code], [operator]'),
-    (11, N'[sec].[customer_class_term]', N'[customer_class_code], [term_group], [source_column], [operator], [value]'),
-    (12, N'[sec].[actor_scope]', N'[actor_scope_code], [description], [peer_mode], [peer_attribute_code], [member_condition_set_code], [is_active]'),
-    (13, N'[sec].[access_rule]', N'[rule_code], [report_code], [audience_code], [effect], [note], [valid_from], [valid_to], [is_active], [created_by], [created_utc]'),
-    (14, N'[sec].[report_column]', N'[report_code], [column_role], [data_column], [ordinal], [cast_as], [is_active]'),
-    (15, N'[sec].[condition_value]', N'[condition_set_code], [attribute_code], [value]'),
-    (16, N'[sec].[access_rule_clause]', N'[rule_code], [predicate_type], [predicate_code]'),
-    (17, N'[ref].[trx_type_rid]', N'[id], [trx_type_code], [trx_type], [trx_subtype_code], [trx_subtype], [trx_detailed_type_code], [trx_detailed_type], [channel], [module], [trx_code_cbs], [trx_desc_cbs], [prod_code_cbs], [prod_desc_cbs], [additonal_code_cbs], [additional_desc_cbs], [fixed_additonal], [client_activity], [client_initiated], [comm_flag], [primary_client], [detailed_description]'),
-    (18, N'[ref].[DimMappClient]', N'[ID], [CBS_CUSTOMER_TYPE], [CBS_CUSTOMER_TYPE_DESC], [CBS_CUSTOMER_CATEGORY], [CBS_CUSTOMER_CATEGORY_DESC], [CBS_GROUP_SEGMENT_CODE], [CBS_GROUP_SEGMENT_DESC], [OBA_MAINCLIENT_TYPE_CODE], [OBA_MAINCLIENT_TYPE], [OBA_CLIENT_TYPE_CODE], [OBA_CLIENT_TYPE], [OBA_SUBCLIENT_TYPE_CODE], [OBA_SUBCLIENT_TYPE], [OBA_DETALIEDCLIENT_TYPE_CODE], [OBA_DETALIEDCLIENT_TYPE], [OBA_LINE_OF_BUSINESS_CODE], [OBA_LINE_OF_BUSINESS], [OTP_CLIENT_BASEL_SEGMENT_CODE], [OTP_BASEL_SEGMENT_CODE], [OTP_CLIENT_BASEL_SEGMENT], [OTP_CLIENT_BUSINESS_SEGMENT_CODE], [OTP_BUSINESS_SEGMENT_CODE], [OTP_CLIENT_BUSINESS_SEGMENT], [OTP_FINREP_SECTOR], [OTP_LINE_OF_BUSINESS_CODE], [OTP_LINE_OF_BUSINESS], [OTP_LOCAL_LINE_OF_BUSINESS_CODE], [OTP_LOCAL_LINE_OF_BUSINESS], [OTP_MAIN_CLIENT_TYPE_CODE], [OTP_MAIN_CLIENT_TYPE], [OTP_REPORTING_CLIENT_TYPE_CODE], [OTP_REPORTING_CLIENT_TYPE]');
+DECLARE @sch TABLE (schema_id int NOT NULL PRIMARY KEY);
+INSERT @sch (schema_id) SELECT DISTINCT o.schema_id FROM @o AS x JOIN sys.objects AS o ON o.object_id = x.object_id;
 
-/*-- One text line per row: (value, value, ...) --------------------------------*/
-DECLARE @r TABLE (tab_no int NOT NULL, tab nvarchar(300) NOT NULL, rn int NOT NULL, vals nvarchar(max) NULL, PRIMARY KEY (tab_no, rn));
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 1, N'[sec].[column_role]', ROW_NUMBER() OVER (ORDER BY x.[column_role]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[column_role], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[description], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N')'
-FROM   [sec].[column_role] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 2, N'[sec].[customer_source_column]', ROW_NUMBER() OVER (ORDER BY x.[source_column]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[source_column], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[description], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N')'
-FROM   [sec].[customer_source_column] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 3, N'[sec].[user_attribute_def]', ROW_NUMBER() OVER (ORDER BY x.[attribute_code]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[attribute_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[source_column], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[description], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[is_active] AS nvarchar(20)), N'NULL')
-             + N')'
-FROM   [sec].[user_attribute_def] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 4, N'[sec].[condition_set]', ROW_NUMBER() OVER (ORDER BY x.[condition_set_code]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[condition_set_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[set_kind], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[description], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[is_active] AS nvarchar(20)), N'NULL')
-             + N')'
-FROM   [sec].[condition_set] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 5, N'[sec].[customer_class]', ROW_NUMBER() OVER (ORDER BY x.[customer_class_code]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[customer_class_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[description], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[is_active] AS nvarchar(20)), N'NULL')
-             + N')'
-FROM   [sec].[customer_class] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 6, N'[sec].[report]', ROW_NUMBER() OVER (ORDER BY x.[report_code]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[report_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[display_name], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[report_group], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[base_object], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[secured_object], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[is_active] AS nvarchar(20)), N'NULL')
-             + N', ' + CASE WHEN x.[owner_name] IS NULL THEN N'NULL' ELSE N'N''REDACTED''' END
-             + N', ' + ISNULL(N'''' + CONVERT(nvarchar(30), x.[created_utc], 126) + N'''', N'NULL')
-             + N')'
-FROM   [sec].[report] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 7, N'[sec].[login_alias]', ROW_NUMBER() OVER (ORDER BY x.[login_name]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[login_name], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[flex_user_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[note], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + CASE WHEN x.[created_by] IS NULL THEN N'NULL' ELSE N'N''REDACTED''' END
-             + N', ' + ISNULL(N'''' + CONVERT(nvarchar(30), x.[created_utc], 126) + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[is_active] AS nvarchar(20)), N'NULL')
-             + N')'
-FROM   [sec].[login_alias] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 8, N'[sec].[trusted_caller]', ROW_NUMBER() OVER (ORDER BY x.[login_name]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[login_name], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[purpose], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + CASE WHEN x.[approved_by] IS NULL THEN N'NULL' ELSE N'N''REDACTED''' END
-             + N', ' + ISNULL(CAST(x.[is_active] AS nvarchar(20)), N'NULL')
-             + N')'
-FROM   [sec].[trusted_caller] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 9, N'[sec].[predicate_type]', ROW_NUMBER() OVER (ORDER BY x.[predicate_type]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[predicate_type], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[column_role], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[resolves_from], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[description], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N')'
-FROM   [sec].[predicate_type] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 10, N'[sec].[condition]', ROW_NUMBER() OVER (ORDER BY x.[condition_set_code], x.[attribute_code]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[condition_set_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[attribute_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[operator], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N')'
-FROM   [sec].[condition] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 11, N'[sec].[customer_class_term]', ROW_NUMBER() OVER (ORDER BY x.[customer_class_code], x.[term_group], x.[source_column], x.[value]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[customer_class_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[term_group] AS nvarchar(20)), N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[source_column], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[operator], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[value], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N')'
-FROM   [sec].[customer_class_term] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 12, N'[sec].[actor_scope]', ROW_NUMBER() OVER (ORDER BY x.[actor_scope_code]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[actor_scope_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[description], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[peer_mode], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[peer_attribute_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[member_condition_set_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[is_active] AS nvarchar(20)), N'NULL')
-             + N')'
-FROM   [sec].[actor_scope] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 13, N'[sec].[access_rule]', ROW_NUMBER() OVER (ORDER BY x.[rule_code]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[rule_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[report_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[audience_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[effect], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[note], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + CONVERT(nvarchar(10), x.[valid_from], 23) + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + CONVERT(nvarchar(10), x.[valid_to], 23) + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[is_active] AS nvarchar(20)), N'NULL')
-             + N', ' + CASE WHEN x.[created_by] IS NULL THEN N'NULL' ELSE N'N''REDACTED''' END
-             + N', ' + ISNULL(N'''' + CONVERT(nvarchar(30), x.[created_utc], 126) + N'''', N'NULL')
-             + N')'
-FROM   [sec].[access_rule] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 14, N'[sec].[report_column]', ROW_NUMBER() OVER (ORDER BY x.[report_code], x.[column_role], x.[ordinal], x.[data_column]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[report_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[column_role], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[data_column], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[ordinal] AS nvarchar(20)), N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[cast_as], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[is_active] AS nvarchar(20)), N'NULL')
-             + N')'
-FROM   [sec].[report_column] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 15, N'[sec].[condition_value]', ROW_NUMBER() OVER (ORDER BY x.[condition_set_code], x.[attribute_code], x.[value]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[condition_set_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[attribute_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[value], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N')'
-FROM   [sec].[condition_value] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 16, N'[sec].[access_rule_clause]', ROW_NUMBER() OVER (ORDER BY x.[rule_code], x.[predicate_type]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[rule_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[predicate_type], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'''' + REPLACE(REPLACE(REPLACE(x.[predicate_code], N'''', N''''''), NCHAR(13), N''' + CHAR(13) + '''), NCHAR(10), N''' + CHAR(10) + ''') + N'''', N'NULL')
-             + N')'
-FROM   [sec].[access_rule_clause] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 17, N'[ref].[trx_type_rid]', ROW_NUMBER() OVER (ORDER BY x.[id]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[id], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[trx_type_code], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[trx_type], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[trx_subtype_code], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[trx_subtype], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[trx_detailed_type_code], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[trx_detailed_type], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[channel], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[module], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[trx_code_cbs], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[trx_desc_cbs], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[prod_code_cbs], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[prod_desc_cbs], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[additonal_code_cbs], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[additional_desc_cbs], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[fixed_additonal], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(CAST(x.[client_activity] AS nvarchar(20)), N'NULL')
-             + N', ' + ISNULL(CAST(x.[client_initiated] AS nvarchar(20)), N'NULL')
-             + N', ' + ISNULL(CAST(x.[comm_flag] AS nvarchar(20)), N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[primary_client], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[detailed_description], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N')'
-FROM   [ref].[trx_type_rid] AS x;
-
-INSERT @r (tab_no, tab, rn, vals)
-SELECT 18, N'[ref].[DimMappClient]', ROW_NUMBER() OVER (ORDER BY x.[ID]),
-       CAST(N'(' AS nvarchar(max)) + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[ID], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[CBS_CUSTOMER_TYPE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[CBS_CUSTOMER_TYPE_DESC], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[CBS_CUSTOMER_CATEGORY], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[CBS_CUSTOMER_CATEGORY_DESC], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[CBS_GROUP_SEGMENT_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[CBS_GROUP_SEGMENT_DESC], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OBA_MAINCLIENT_TYPE_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OBA_MAINCLIENT_TYPE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OBA_CLIENT_TYPE_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OBA_CLIENT_TYPE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OBA_SUBCLIENT_TYPE_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OBA_SUBCLIENT_TYPE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OBA_DETALIEDCLIENT_TYPE_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OBA_DETALIEDCLIENT_TYPE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OBA_LINE_OF_BUSINESS_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OBA_LINE_OF_BUSINESS], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_CLIENT_BASEL_SEGMENT_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_BASEL_SEGMENT_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_CLIENT_BASEL_SEGMENT], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_CLIENT_BUSINESS_SEGMENT_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_BUSINESS_SEGMENT_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_CLIENT_BUSINESS_SEGMENT], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_FINREP_SECTOR], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_LINE_OF_BUSINESS_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_LINE_OF_BUSINESS], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_LOCAL_LINE_OF_BUSINESS_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_LOCAL_LINE_OF_BUSINESS], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_MAIN_CLIENT_TYPE_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_MAIN_CLIENT_TYPE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_REPORTING_CLIENT_TYPE_CODE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N', ' + ISNULL(N'N''' + REPLACE(REPLACE(REPLACE(x.[OTP_REPORTING_CLIENT_TYPE], N'''', N''''''), NCHAR(13), N''' + NCHAR(13) + N'''), NCHAR(10), N''' + NCHAR(10) + N''') + N'''', N'NULL')
-             + N')'
-FROM   [ref].[DimMappClient] AS x;
 
 /*==============================================================================
-  Blocks: one per table, 500 rows per INSERT
+  A. Permissions in scope
 ==============================================================================*/
-DECLARE @b TABLE (tab_no int NOT NULL PRIMARY KEY, tab nvarchar(300) NOT NULL, row_cnt int NOT NULL,
-                  modify_date datetime NOT NULL, txt nvarchar(max) NOT NULL, body nvarchar(max) NOT NULL);
-INSERT @b (tab_no, tab, row_cnt, modify_date, txt, body)
-SELECT t.tab_no, t.tab, ISNULL(x.row_cnt, 0), o.modify_date, y.txt, y.txt
-FROM   @tab AS t
-JOIN   sys.objects AS o ON o.object_id = OBJECT_ID(t.tab)
-OUTER  APPLY (SELECT SUM(c.cnt) AS row_cnt, STRING_AGG(c.stmt, N'') WITHIN GROUP (ORDER BY c.chunk) AS txt
-              FROM  (SELECT (r.rn - 1) / 500 AS chunk, COUNT(*) AS cnt,
-                            CAST(N'INSERT INTO ' AS nvarchar(max)) + t.tab + N' (' + t.cols + N') VALUES' + @nl
-                            + STRING_AGG(r.vals, @comma_nl) WITHIN GROUP (ORDER BY r.rn) + N';' + @nl + N'GO' + @nl AS stmt
-                     FROM   @r AS r
-                     WHERE  r.tab_no = t.tab_no
-                     GROUP  BY (r.rn - 1) / 500) AS c) AS x
-CROSS  APPLY (SELECT ISNULL(x.txt, CAST(N'-- no rows' AS nvarchar(max)) + @nl) AS txt) AS y;
+DECLARE @perm TABLE (class int NOT NULL, major_id int NOT NULL, minor_id int NOT NULL, grantee int NOT NULL, grantor int NOT NULL,
+                     state char(1) NOT NULL, permission nvarchar(128) NOT NULL);
+INSERT @perm (class, major_id, minor_id, grantee, grantor, state, permission)
+SELECT p.class, p.major_id, p.minor_id, p.grantee_principal_id, p.grantor_principal_id, p.state, p.permission_name
+FROM   sys.database_permissions AS p
+WHERE  p.class IN (0, 4)
+   OR (p.class = 3 AND EXISTS (SELECT 1 FROM @sch AS s WHERE s.schema_id = p.major_id))
+   OR (p.class = 1 AND EXISTS (SELECT 1 FROM @o AS x WHERE x.object_id = p.major_id))
+   OR (p.class NOT IN (0, 1, 3, 4) AND p.major_id > 0);
 
-/*-- The clickable cell cannot hold control characters or the text ?> ---------*/
-DECLARE @marked TABLE (tab_no int NOT NULL, what nvarchar(60) NOT NULL);
-DECLARE @i int = 1;
-WHILE @i < 32
-BEGIN
-    IF @i NOT IN (9, 10, 13)
-    BEGIN
-        INSERT @marked (tab_no, what)
-        SELECT tab_no, CONCAT(N'control character ', @i, N' replaced by a marker')
-        FROM   @b WHERE CHARINDEX(NCHAR(@i), body COLLATE Latin1_General_BIN2) > 0;
-        IF @@ROWCOUNT > 0
-            UPDATE @b SET body = REPLACE(body COLLATE Latin1_General_BIN2, NCHAR(@i), CONCAT(N'{{CHAR', @i, N'}}'));
-    END;
-    SET @i += 1;
-END;
-INSERT @marked (tab_no, what)
-SELECT tab_no, N'text ?> replaced by a marker' FROM @b WHERE CHARINDEX(N'?>', body) > 0;
-UPDATE @b SET body = REPLACE(body, N'?>', N'?{{GT}}') WHERE CHARINDEX(N'?>', body) > 0;
+
+/*==============================================================================
+  B. Who matters: owners, custom roles, role members, holders of a permission
+     (users that only have CONNECT are counted in grid 2, not listed)
+==============================================================================*/
+DECLARE @p TABLE (principal_id int NOT NULL PRIMARY KEY, real_name nvarchar(128) NOT NULL, type char(1) NOT NULL,
+                  login_name nvarchar(128) NULL, show_name nvarchar(300) NOT NULL, show_login nvarchar(300) NULL);
+INSERT @p (principal_id, real_name, type, login_name, show_name, show_login)
+SELECT d.principal_id, d.name, d.type, CASE WHEN d.type IN ('S','U','G') THEN SUSER_SNAME(d.sid) END, d.name,
+       CASE WHEN d.type IN ('S','U','G') THEN SUSER_SNAME(d.sid) END
+FROM   sys.database_principals AS d
+WHERE  d.principal_id IN (0, 1, 2)
+   OR (d.type IN ('R','A') AND d.is_fixed_role = 0)
+   OR  EXISTS (SELECT 1 FROM sys.database_role_members AS m WHERE d.principal_id IN (m.member_principal_id, m.role_principal_id))
+   OR  EXISTS (SELECT 1 FROM sys.schemas AS s JOIN @sch AS x ON x.schema_id = s.schema_id WHERE s.principal_id = d.principal_id)
+   OR  EXISTS (SELECT 1 FROM sys.objects AS o JOIN @o AS x ON x.object_id = o.object_id WHERE o.principal_id = d.principal_id)
+   OR  EXISTS (SELECT 1 FROM @perm AS q WHERE d.principal_id IN (q.grantee, q.grantor) AND NOT (q.class = 0 AND q.permission = N'CONNECT'))
+   OR  EXISTS (SELECT 1 FROM @perm AS q WHERE q.class = 4 AND q.major_id = d.principal_id)
+   OR  EXISTS (SELECT 1 FROM sys.database_principals AS r WHERE r.type IN ('R','A') AND r.is_fixed_role = 0 AND r.owning_principal_id = d.principal_id);
+
+DECLARE @owner_login nvarchar(300) = (SELECT SUSER_SNAME(d.owner_sid) FROM sys.databases AS d WHERE d.database_id = DB_ID());
+
+/*-- People: number them once, first those in sec.trusted_caller, as in file 07 */
+DECLARE @person TABLE (code nvarchar(128) NOT NULL PRIMARY KEY, n int NOT NULL);
+INSERT @person (code, n)
+SELECT x.code, ROW_NUMBER() OVER (ORDER BY MIN(x.src), x.code)
+FROM  (SELECT c.code, v.src
+       FROM  (SELECT 1 AS src, CAST(t.login_name AS nvarchar(300)) AS nm FROM sec.trusted_caller AS t
+              UNION ALL SELECT 2, p.real_name  FROM @p AS p
+              UNION ALL SELECT 2, p.login_name FROM @p AS p
+              UNION ALL SELECT 2, @owner_login) AS v
+       CROSS  APPLY (SELECT PATINDEX(N'%[^a-zA-Z0-9][a-zA-Z][a-zA-Z][0-9][0-9][0-9][0-9][0-9][0-9][^a-zA-Z0-9]%', N' ' + v.nm + N' ') AS pos) AS f
+       CROSS  APPLY (SELECT UPPER(SUBSTRING(v.nm, f.pos, 8)) AS code) AS c
+       WHERE  f.pos > 0
+       UNION
+       SELECT UPPER(h.name), 3 FROM @hide AS h) AS x
+GROUP  BY x.code;
+
+UPDATE p SET show_name = REPLACE(p.show_name, x.code, N'<EMPLOYEE_' + CAST(x.n AS nvarchar(10)) + N'>')
+FROM   @p AS p
+CROSS  APPLY (SELECT TOP (1) e.code, e.n FROM @person AS e WHERE CHARINDEX(e.code, p.real_name) > 0 ORDER BY LEN(e.code) DESC) AS x;
+UPDATE p SET show_login = REPLACE(p.show_login, x.code, N'<EMPLOYEE_' + CAST(x.n AS nvarchar(10)) + N'>')
+FROM   @p AS p
+CROSS  APPLY (SELECT TOP (1) e.code, e.n FROM @person AS e WHERE CHARINDEX(e.code, p.login_name) > 0 ORDER BY LEN(e.code) DESC) AS x;
+SELECT @owner_login = REPLACE(@owner_login, x.code, N'<EMPLOYEE_' + CAST(x.n AS nvarchar(10)) + N'>')
+FROM  (SELECT TOP (1) e.code, e.n FROM @person AS e WHERE CHARINDEX(e.code, @owner_login) > 0 ORDER BY LEN(e.code) DESC) AS x;
+
+
+/*==============================================================================
+  C. Statements
+==============================================================================*/
+DECLARE @s TABLE (ord int NOT NULL, block nvarchar(60) NOT NULL, sort1 nvarchar(1200) NOT NULL, stmt nvarchar(max) NOT NULL);
+
+INSERT @s
+SELECT 1, N'[DATABASE_SETTINGS]', N'1',
+       CONCAT(CAST(N'-- database owner login: ' AS nvarchar(max)), ISNULL(@owner_login, N'NOT VISIBLE OR INVALID'), @nl,
+              N'-- TRUSTWORTHY: ',          CASE WHEN d.is_trustworthy_on = 1 THEN N'ON' ELSE N'OFF' END, @nl,
+              N'-- cross-database ownership chaining: ', CASE WHEN d.is_db_chaining_on = 1 THEN N'ON' ELSE N'OFF' END, @nl,
+              N'-- containment: ', d.containment_desc COLLATE DATABASE_DEFAULT, @nl)
+FROM   sys.databases AS d WHERE d.database_id = DB_ID();
+
+INSERT @s
+SELECT 2, N'[ROLES]', p.show_name,
+       CASE p.type WHEN 'A' THEN N'-- application role: ' + QUOTENAME(p.show_name)
+                   ELSE N'CREATE ROLE ' + QUOTENAME(p.show_name) + N' AUTHORIZATION ' + QUOTENAME(ISNULL(w.show_name, N'unknown')) + N';' END + @nl
+FROM   @p AS p
+JOIN   sys.database_principals AS d ON d.principal_id = p.principal_id
+LEFT   JOIN @p AS w ON w.principal_id = d.owning_principal_id
+WHERE  p.type IN ('R','A') AND d.is_fixed_role = 0 AND p.principal_id > 0;
+
+INSERT @s
+SELECT 3, N'[USERS]', p.show_name,
+       CASE WHEN p.type IN ('S','U','G') AND p.show_login IS NOT NULL
+            THEN N'CREATE USER ' + QUOTENAME(p.show_name) + N' FOR LOGIN ' + QUOTENAME(p.show_login)
+                 + ISNULL(N' WITH DEFAULT_SCHEMA = ' + QUOTENAME(d.default_schema_name), N'') + N';'
+            ELSE N'CREATE USER ' + QUOTENAME(p.show_name) + N' WITHOUT LOGIN;' END
+       + N'  -- ' + d.type_desc COLLATE DATABASE_DEFAULT
+       + CASE WHEN p.type IN ('S','U','G') AND p.show_login IS NULL THEN N', no login visible (orphaned, or created WITHOUT LOGIN)' ELSE N'' END + @nl
+FROM   @p AS p
+JOIN   sys.database_principals AS d ON d.principal_id = p.principal_id
+WHERE  p.type NOT IN ('R','A') AND p.principal_id > 4;
+
+INSERT @s
+SELECT 4, N'[OWNERSHIP]', N'1' + s.name,
+       N'ALTER AUTHORIZATION ON SCHEMA::' + QUOTENAME(s.name) + N' TO ' + QUOTENAME(p.show_name) + N';' + @nl
+FROM   sys.schemas AS s JOIN @sch AS x ON x.schema_id = s.schema_id JOIN @p AS p ON p.principal_id = s.principal_id;
+INSERT @s
+SELECT 4, N'[OWNERSHIP]', N'2' + o.name,
+       N'ALTER AUTHORIZATION ON OBJECT::' + QUOTENAME(SCHEMA_NAME(o.schema_id)) + N'.' + QUOTENAME(o.name) + N' TO ' + QUOTENAME(p.show_name)
+       + N';  -- owner differs from the schema owner' + @nl
+FROM   sys.objects AS o JOIN @o AS x ON x.object_id = o.object_id JOIN @p AS p ON p.principal_id = o.principal_id;
+
+INSERT @s
+SELECT 5, N'[ROLE_MEMBERS]', r.show_name + N' ' + m.show_name,
+       N'ALTER ROLE ' + QUOTENAME(r.show_name) + N' ADD MEMBER ' + QUOTENAME(m.show_name) + N';' + @nl
+FROM   sys.database_role_members AS x
+JOIN   @p AS r ON r.principal_id = x.role_principal_id
+JOIN   @p AS m ON m.principal_id = x.member_principal_id;
+
+INSERT @s
+SELECT CASE q.class WHEN 0 THEN 6 WHEN 3 THEN 7 WHEN 1 THEN 8 ELSE 9 END,
+       CASE q.class WHEN 0 THEN N'[PERMISSIONS_DATABASE]' WHEN 3 THEN N'[PERMISSIONS_SCHEMA]' WHEN 1 THEN N'[PERMISSIONS_OBJECT]' ELSE N'[PERMISSIONS_OTHER]' END,
+       ISNULL(t.target, N'') + N' ' + e.show_name + N' ' + q.permission,
+       CASE WHEN q.class IN (0, 1, 3, 4) THEN N'' ELSE N'-- ' END
+       + CASE q.state WHEN 'D' THEN N'DENY ' WHEN 'R' THEN N'REVOKE ' ELSE N'GRANT ' END + q.permission
+       + ISNULL(N' ON ' + t.target, N'')
+       + CASE q.state WHEN 'R' THEN N' FROM ' ELSE N' TO ' END + QUOTENAME(e.show_name)
+       + CASE WHEN q.state = 'W' THEN N' WITH GRANT OPTION' ELSE N'' END
+       + CASE WHEN q.grantor <> 1 THEN N' AS ' + QUOTENAME(g.show_name) ELSE N'' END + N';' + @nl
+FROM   @perm AS q
+JOIN   @p AS e ON e.principal_id = q.grantee
+LEFT   JOIN @p AS g ON g.principal_id = q.grantor
+LEFT   JOIN @p AS u ON u.principal_id = q.major_id AND q.class = 4
+OUTER  APPLY (SELECT CASE q.class
+                 WHEN 0 THEN NULL
+                 WHEN 1 THEN N'OBJECT::' + QUOTENAME(OBJECT_SCHEMA_NAME(q.major_id)) + N'.' + QUOTENAME(OBJECT_NAME(q.major_id))
+                             + CASE WHEN q.minor_id > 0 THEN N' (' + QUOTENAME(COL_NAME(q.major_id, q.minor_id)) + N')' ELSE N'' END
+                 WHEN 3 THEN N'SCHEMA::' + QUOTENAME(SCHEMA_NAME(q.major_id))
+                 WHEN 4 THEN CASE u.type WHEN 'R' THEN N'ROLE::' WHEN 'A' THEN N'APPLICATION ROLE::' ELSE N'USER::' END + QUOTENAME(u.show_name)
+                 ELSE N'securable class ' + CAST(q.class AS nvarchar(10)) + N', id ' + CAST(q.major_id AS nvarchar(20)) END AS target) AS t;
+
+INSERT @s
+SELECT 10, N'[MODULE_SECURITY]', N'1' + o.name,
+       CONCAT(CAST(N'-- ' AS nvarchar(max)), QUOTENAME(SCHEMA_NAME(o.schema_id)), N'.', QUOTENAME(o.name), N' runs WITH EXECUTE AS ',
+              CASE WHEN m.execute_as_principal_id = -2 THEN N'OWNER' ELSE ISNULL(p.show_name, N'a user') END, @nl)
+FROM   @o AS x JOIN sys.objects AS o ON o.object_id = x.object_id JOIN sys.sql_modules AS m ON m.object_id = o.object_id
+LEFT   JOIN @p AS p ON p.principal_id = m.execute_as_principal_id
+WHERE  m.execute_as_principal_id IS NOT NULL;
+INSERT @s
+SELECT 10, N'[MODULE_SECURITY]', N'2' + o.name,
+       CONCAT(CAST(N'-- ' AS nvarchar(max)), QUOTENAME(SCHEMA_NAME(o.schema_id)), N'.', QUOTENAME(o.name), N' is signed: ', c.crypt_type_desc COLLATE DATABASE_DEFAULT, @nl)
+FROM   @o AS x JOIN sys.objects AS o ON o.object_id = x.object_id JOIN sys.crypt_properties AS c ON c.class = 1 AND c.major_id = o.object_id;
 
 
 /*==============================================================================
   GRID 1 - the file
 ==============================================================================*/
-SELECT f.save_as, f.tables_found, DATALENGTH(f.txt) / 2 AS chars,
+DECLARE @b TABLE (ord int NOT NULL PRIMARY KEY, block nvarchar(60) NOT NULL, lines int NOT NULL, txt nvarchar(max) NOT NULL);
+INSERT @b (ord, block, lines, txt)
+SELECT v.ord, v.block, ISNULL(x.lines, 0), ISNULL(x.txt, CAST(N'-- none' AS nvarchar(max)) + @nl)
+FROM  (VALUES (1, N'[DATABASE_SETTINGS]'), (2, N'[ROLES]'), (3, N'[USERS]'), (4, N'[OWNERSHIP]'), (5, N'[ROLE_MEMBERS]'),
+              (6, N'[PERMISSIONS_DATABASE]'), (7, N'[PERMISSIONS_SCHEMA]'), (8, N'[PERMISSIONS_OBJECT]'),
+              (9, N'[PERMISSIONS_OTHER]'), (10, N'[MODULE_SECURITY]')) AS v (ord, block)
+OUTER  APPLY (SELECT COUNT(*) AS lines, STRING_AGG(s.stmt, N'') WITHIN GROUP (ORDER BY s.sort1) AS txt FROM @s AS s WHERE s.ord = v.ord) AS x;
+
+SELECT N'09_permissions.sql' AS save_as, CONCAT((SELECT COUNT(*) FROM @o), N' of 122') AS objects_found, DATALENGTH(f.txt) / 2 AS chars,
        (SELECT f.txt AS [processing-instruction(code)] FOR XML PATH(''), TYPE) AS click_to_open
-FROM  (SELECT N'07_data_config.sql' AS save_as,
-              CONCAT(COUNT(*), N' of ', (SELECT COUNT(*) FROM @tab)) AS tables_found,
-              CAST(N'--' AS nvarchar(max)) + @nl
-              + N'-- FILE 07_data_config.sql | database DataHub | objects ' + CAST(COUNT(*) AS nvarchar(10))
+FROM  (SELECT CAST(N'--' AS nvarchar(max)) + @nl
+              + N'-- FILE 09_permissions.sql | database DataHub | objects ' + CAST(COUNT(*) AS nvarchar(10))
               + N' | extracted ' + CONVERT(nvarchar(19), GETDATE(), 120) + @nl
-              + N'-- created_by, approved_by and owner_name are REDACTED' + @nl
+              + N'-- personal logins are shown as <EMPLOYEE_n>' + @nl
               + N'USE [DataHub];' + @nl + N'GO' + @nl
-              + STRING_AGG(
-                    CAST(@nl AS nvarchar(max))
-                    + N'--#BEGIN ' + b.tab + N' | DATA_ROWS_' + CAST(b.row_cnt AS nvarchar(10))
-                    + N' | modified ' + CONVERT(nvarchar(19), b.modify_date, 120)
+              + STRING_AGG(CAST(@nl AS nvarchar(max))
+                    + N'--#BEGIN ' + b.block + N' | LINES_' + CAST(b.lines AS nvarchar(10))
+                    + N' | modified ' + CONVERT(nvarchar(19), GETDATE(), 120)
                     + N' | chars ' + CAST(DATALENGTH(b.txt) / 2 AS nvarchar(20))
                     + N' | sha256 ' + CONVERT(nvarchar(64), HASHBYTES('SHA2_256', b.txt), 2) + @nl
-                    + b.body
-                    + N'--#END ' + b.tab + @nl, N'') WITHIN GROUP (ORDER BY b.tab_no)
-              + N'-- END OF FILE 07_data_config.sql' + @nl + N'--' AS txt
+                    + REPLACE(b.txt, N'?>', N'?{{GT}}')
+                    + N'--#END ' + b.block + @nl, N'') WITHIN GROUP (ORDER BY b.ord)
+              + N'-- END OF FILE 09_permissions.sql' + @nl + N'--' AS txt
        FROM   @b AS b) AS f;
 
 
 /*==============================================================================
-  GRID 2 - row counts, and rows to look at before sharing. Never shows values.
+  GRID 2 - summary and points to check
 ==============================================================================*/
-DECLARE @w TABLE (sort_no int NOT NULL, finding nvarchar(120) NOT NULL, tab nvarchar(300) NULL, rows_found int NULL, first_row_no int NULL);
+DECLARE @w TABLE (sort_no int NOT NULL, finding nvarchar(200) NOT NULL, detail nvarchar(400) NULL);
 
-INSERT @w SELECT 1, N'rows exported', b.tab, b.row_cnt, NULL FROM @b AS b;
-INSERT @w SELECT 2, x.what, b.tab, NULL, NULL FROM @marked AS x JOIN @b AS b ON b.tab_no = x.tab_no;
-INSERT @w SELECT 2, N'ROW LOST - tell me', r.tab, COUNT(*), MIN(r.rn) FROM @r AS r WHERE r.vals IS NULL GROUP BY r.tab;
+INSERT @w SELECT 1, N'statements in ' + b.block, CAST(b.lines AS nvarchar(20)) FROM @b AS b;
+INSERT @w SELECT 2, N'people masked as <EMPLOYEE_n>', CAST(COUNT(*) AS nvarchar(20)) FROM @person;
+INSERT @w SELECT 2, N'users with CONNECT only, not listed',
+       CAST(COUNT(*) AS nvarchar(20)) FROM sys.database_principals AS d
+WHERE  d.principal_id > 4 AND d.type NOT IN ('R','A') AND NOT EXISTS (SELECT 1 FROM @p AS p WHERE p.principal_id = d.principal_id);
+INSERT @w SELECT 2, N'object permissions on objects outside the 122, not exported', CAST(COUNT(*) AS nvarchar(20))
+FROM   sys.database_permissions AS q JOIN sys.objects AS o ON o.object_id = q.major_id AND o.is_ms_shipped = 0
+WHERE  q.class = 1 AND NOT EXISTS (SELECT 1 FROM @o AS x WHERE x.object_id = q.major_id);
+INSERT @w SELECT 3, N'MISSING object', l.object_name FROM @list AS l WHERE OBJECT_ID(l.object_name) IS NULL;
+INSERT @w SELECT 3, N'public or guest has a permission in scope', LEFT(s.stmt, 390)
+FROM   @s AS s WHERE s.ord BETWEEN 6 AND 9 AND (s.stmt LIKE N'% TO [[]public]%' OR s.stmt LIKE N'% TO [[]guest]%');
+INSERT @w SELECT 4, N'name kept as it is: is this a person?', p.show_name + N'  (' + d.type_desc COLLATE DATABASE_DEFAULT + N')'
+FROM   @p AS p JOIN sys.database_principals AS d ON d.principal_id = p.principal_id
+WHERE  p.type NOT IN ('R','A') AND p.principal_id > 4 AND p.show_name NOT LIKE N'%<EMPLOYEE[_]%';
+INSERT @w SELECT 4, N'login kept as it is: is this a person?', p.show_login
+FROM   @p AS p WHERE p.principal_id > 4 AND p.show_login NOT LIKE N'%<EMPLOYEE[_]%' AND p.show_login <> p.show_name;
+INSERT @w SELECT 4, N'database owner login: is this a person?', @owner_login WHERE @owner_login NOT LIKE N'%<EMPLOYEE[_]%';
 
-INSERT @w
-SELECT 2, p.label, r.tab, COUNT(*), MIN(r.rn)
-FROM   @r AS r
-CROSS  JOIN (VALUES
-          (N'looks like an employee login', N'%[^a-zA-Z0-9][a-zA-Z][a-zA-Z][0-9][0-9][0-9][0-9][0-9][0-9][^a-zA-Z0-9]%'),
-          (N'email address',                N'%[a-zA-Z0-9]@[a-zA-Z]%'),
-          (N'password text',                N'%password%'),
-          (N'number of 9+ digits (customer or account?)', N'%[^0-9.][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]%')
-       ) AS p (label, pat)
-WHERE  r.vals LIKE p.pat
-GROUP  BY p.label, r.tab;
-
-SELECT finding, tab AS table_name, rows_found, first_row_no
-FROM   @w
-ORDER  BY sort_no, finding, tab;
+SELECT finding, detail FROM @w ORDER BY sort_no, finding, detail;
