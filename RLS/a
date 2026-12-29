@@ -1,0 +1,307 @@
+/*==============================================================================
+  STEP 2 - WHAT THE DEPENDENCY VIEW CANNOT SEE             (READ-ONLY)
+  Rebuilds the step 1 list, then looks for objects that only dynamic SQL,
+  configuration rows, DDL triggers or Agent jobs mention.
+
+  Reads catalog views, the object names in sec.report, and COUNTS from
+  sec.condition_value / sec.employee. No employee codes or names are returned.
+  Writes only to table variables, which disappear when the script ends.
+
+  Run the whole file at once (F5), results to grid. One result set comes back.
+==============================================================================*/
+USE [DataHub];
+SET NOCOUNT ON;
+
+IF DB_NAME() <> N'DataHub' OR SCHEMA_ID(N'sec') IS NULL
+BEGIN
+    RAISERROR(N'Not connected to DataHub, or schema sec was not found.', 16, 1);
+    RETURN;
+END;
+
+
+/*==============================================================================
+  A. Every "X needs Y" pair in the database
+==============================================================================*/
+DECLARE @edge TABLE
+(
+    from_id int         NOT NULL,      -- the object that needs something
+    to_id   int         NOT NULL,      -- the object it needs
+    kind    varchar(20) NOT NULL,
+    PRIMARY KEY (from_id, to_id, kind)
+);
+
+-- Code references. Defaults, checks and computed columns count for their table.
+INSERT @edge (from_id, to_id, kind)
+SELECT DISTINCT f.id, t.object_id, 'code'
+FROM   sys.sql_expression_dependencies AS d
+JOIN   sys.objects AS o ON o.object_id = d.referencing_id
+CROSS  APPLY (SELECT CASE WHEN o.type IN ('C','D') THEN o.parent_object_id
+                          ELSE o.object_id END AS id) AS f
+CROSS  APPLY (SELECT COALESCE(
+                  d.referenced_id,
+                  OBJECT_ID(QUOTENAME(COALESCE(NULLIF(d.referenced_schema_name, N''),
+                                               SCHEMA_NAME(o.schema_id)))
+                            + N'.' + QUOTENAME(d.referenced_entity_name)),
+                  CASE WHEN NULLIF(d.referenced_schema_name, N'') IS NULL
+                       THEN OBJECT_ID(N'[dbo].' + QUOTENAME(d.referenced_entity_name)) END
+              ) AS id) AS r
+JOIN   sys.objects AS t ON t.object_id = r.id AND t.is_ms_shipped = 0
+WHERE  d.referencing_class = 1
+  AND  d.referenced_class  = 1
+  AND  d.referenced_server_name IS NULL
+  AND  (d.referenced_database_name IS NULL OR d.referenced_database_name = DB_NAME())
+  AND  f.id <> t.object_id;
+
+-- Foreign keys
+INSERT @edge (from_id, to_id, kind)
+SELECT DISTINCT fk.parent_object_id, fk.referenced_object_id, 'foreign key'
+FROM   sys.foreign_keys AS fk
+WHERE  fk.parent_object_id <> fk.referenced_object_id;
+
+-- Synonyms that point to an object in this database
+INSERT @edge (from_id, to_id, kind)
+SELECT s.object_id, t.object_id, 'synonym'
+FROM   sys.synonyms AS s
+JOIN   sys.objects  AS t
+       ON t.object_id = OBJECT_ID(QUOTENAME(COALESCE(PARSENAME(s.base_object_name, 2), N'dbo'))
+                                  + N'.' + QUOTENAME(PARSENAME(s.base_object_name, 1)))
+WHERE  PARSENAME(s.base_object_name, 4) IS NULL
+  AND  COALESCE(PARSENAME(s.base_object_name, 3), DB_NAME()) = DB_NAME()
+  AND  s.object_id <> t.object_id;
+
+-- Triggers and the table or view they sit on
+INSERT @edge (from_id, to_id, kind)
+SELECT tr.object_id, tr.parent_id, 'trigger on'
+FROM   sys.triggers AS tr
+WHERE  tr.parent_class = 1 AND tr.is_ms_shipped = 0;
+
+-- Native row-level security policies and the tables they filter
+INSERT @edge (from_id, to_id, kind)
+SELECT DISTINCT sp.object_id, sp.target_object_id, 'security policy'
+FROM   sys.security_predicates AS sp;
+
+
+/*==============================================================================
+  B. Rebuild the step 1 list (added = 0)
+==============================================================================*/
+DECLARE @obj TABLE
+(
+    object_id int         NOT NULL PRIMARY KEY,
+    role      tinyint     NOT NULL,      -- 1 sec, 2 references it, 4 dependency
+    added     bit         NOT NULL,      -- 1 = found only by this script
+    linked_id int         NULL,
+    kind      varchar(40) NULL
+);
+DECLARE @n int, @base int;
+
+INSERT @obj (object_id, role, added)
+SELECT o.object_id, 1, 0
+FROM   sys.objects AS o
+WHERE  o.schema_id = SCHEMA_ID(N'sec')
+  AND  o.is_ms_shipped = 0
+  AND  o.type NOT IN ('PK','UQ','F','C','D','EC','IT','S','SQ','TT');
+
+-- Up: whatever references sec, directly or through a view or procedure
+SET @n = 1;
+WHILE @n > 0
+BEGIN
+    INSERT @obj (object_id, role, added, linked_id, kind)
+    SELECT e.from_id, 2, 0, MIN(e.to_id), 'code'
+    FROM   @edge AS e
+    JOIN   @obj  AS s  ON s.object_id = e.to_id
+    JOIN   sys.objects AS so ON so.object_id = s.object_id
+    WHERE (s.role = 1 OR so.type <> 'U')
+      AND  NOT EXISTS (SELECT 1 FROM @obj AS k WHERE k.object_id = e.from_id)
+    GROUP  BY e.from_id;
+    SET @n = @@ROWCOUNT;
+END;
+
+-- Down: whatever those need
+SET @n = 1;
+WHILE @n > 0
+BEGIN
+    INSERT @obj (object_id, role, added, linked_id, kind)
+    SELECT e.to_id, 4, 0, MIN(e.from_id), 'code'
+    FROM   @edge AS e
+    JOIN   @obj  AS s ON s.object_id = e.from_id
+    WHERE  NOT EXISTS (SELECT 1 FROM @obj AS k WHERE k.object_id = e.to_id)
+    GROUP  BY e.to_id;
+    SET @n = @@ROWCOUNT;
+END;
+SELECT @base = COUNT(*) FROM @obj;
+
+
+/*==============================================================================
+  C. Add what the dependency view missed (added = 1)
+==============================================================================*/
+-- Module text without square brackets, so [rpt].[x] and rpt.x look the same
+DECLARE @txt TABLE (object_id int NOT NULL PRIMARY KEY, in_list bit NOT NULL, txt nvarchar(max) NOT NULL);
+INSERT @txt (object_id, in_list, txt)
+SELECT m.object_id,
+       CASE WHEN EXISTS (SELECT 1 FROM @obj AS b WHERE b.object_id = m.object_id) THEN 1 ELSE 0 END,
+       N' ' + REPLACE(REPLACE(m.definition, N'[', N''), N']', N'') + N' '
+FROM   sys.sql_modules AS m
+JOIN   sys.objects     AS o ON o.object_id = m.object_id
+WHERE  m.definition IS NOT NULL AND o.is_ms_shipped = 0;
+
+-- schema.object written as text in sec code, or in listed code with dynamic SQL
+INSERT @obj (object_id, role, added, linked_id, kind)
+SELECT o.object_id, 4, 1, MIN(t.object_id), 'named in the text of'
+FROM   @txt AS t
+JOIN   sys.objects AS mo ON mo.object_id = t.object_id
+JOIN   sys.objects AS o
+       ON  o.type IN ('U','V','P','PC','FN','IF','TF','FS','FT','SN','SO')
+       AND o.is_ms_shipped = 0
+       AND t.txt LIKE N'%[^a-zA-Z0-9_]' + REPLACE(SCHEMA_NAME(o.schema_id), N'_', N'[_]')
+                      + N'.' + REPLACE(o.name, N'_', N'[_]') + N'[^a-zA-Z0-9_]%'
+WHERE  t.in_list = 1
+  AND (mo.schema_id = SCHEMA_ID(N'sec')
+       OR t.txt LIKE N'%sp[_]executesql%'
+       OR t.txt LIKE N'%EXEC(%'    OR t.txt LIKE N'%EXEC (%'
+       OR t.txt LIKE N'%EXECUTE(%' OR t.txt LIKE N'%EXECUTE (%')
+  AND  NOT EXISTS (SELECT 1 FROM @obj AS k WHERE k.object_id = o.object_id)
+GROUP  BY o.object_id;
+
+-- Names stored as data in sec.report
+DECLARE @cfg TABLE (report_code nvarchar(100) NOT NULL, is_active bit NOT NULL,
+                    column_name nvarchar(30) NOT NULL, object_name nvarchar(300) NOT NULL, object_id int NULL);
+INSERT @cfg (report_code, is_active, column_name, object_name, object_id)
+SELECT r.report_code, r.is_active, x.column_name, x.object_name, OBJECT_ID(x.object_name)
+FROM   sec.report AS r
+CROSS  APPLY (VALUES (N'base_object', r.base_object), (N'secured_object', r.secured_object)) AS x (column_name, object_name);
+
+INSERT @obj (object_id, role, added, kind)
+SELECT DISTINCT o.object_id, 4, 1, 'stored in sec.report'
+FROM   @cfg AS c
+JOIN   sys.objects AS o ON o.object_id = c.object_id
+WHERE  NOT EXISTS (SELECT 1 FROM @obj AS k WHERE k.object_id = o.object_id);
+
+-- Everything the added objects need
+SET @n = 1;
+WHILE @n > 0
+BEGIN
+    INSERT @obj (object_id, role, added, linked_id, kind)
+    SELECT e.to_id, 4, 1, MIN(e.from_id), 'needed by'
+    FROM   @edge AS e
+    JOIN   @obj  AS s ON s.object_id = e.from_id
+    WHERE  NOT EXISTS (SELECT 1 FROM @obj AS k WHERE k.object_id = e.to_id)
+    GROUP  BY e.to_id;
+    SET @n = @@ROWCOUNT;
+END;
+
+
+/*==============================================================================
+  D. Report
+==============================================================================*/
+DECLARE @out TABLE
+(
+    check_no    int            NOT NULL,
+    check_name  nvarchar(80)   NOT NULL,
+    item        nvarchar(400)  NULL,
+    item_type   nvarchar(60)   NULL,
+    modify_date datetime       NULL,
+    def_chars   bigint         NULL,
+    details     nvarchar(max)  NULL
+);
+
+INSERT @out (check_no, check_name, item, item_type, modify_date, def_chars, details)
+SELECT 1, N'1 add to the list',
+       CONCAT(SCHEMA_NAME(o.schema_id), N'.', o.name), o.type_desc, o.modify_date,
+       (SELECT DATALENGTH(m.definition) / 2 FROM sys.sql_modules AS m WHERE m.object_id = o.object_id),
+       CONCAT(b.kind, N' ' + OBJECT_SCHEMA_NAME(b.linked_id) + N'.' + OBJECT_NAME(b.linked_id),
+              CASE WHEN o.type = 'U' THEN CONCAT(N'; cols ', (SELECT COUNT(*) FROM sys.columns AS c WHERE c.object_id = o.object_id)) END)
+FROM   @obj AS b
+JOIN   sys.objects AS o ON o.object_id = b.object_id
+WHERE  b.added = 1;
+
+INSERT @out (check_no, check_name, item, item_type, details)
+SELECT 2, N'2 names stored in sec.report', c.object_name, c.column_name,
+       CONCAT(c.report_code, CASE WHEN c.is_active = 1 THEN N'; active; ' ELSE N'; inactive; ' END,
+              CASE WHEN c.object_id IS NULL THEN N'DOES NOT EXIST'
+                   WHEN EXISTS (SELECT 1 FROM @obj AS b WHERE b.object_id = c.object_id AND b.added = 0) THEN N'already in step 1'
+                   ELSE N'added by check 1' END)
+FROM   @cfg AS c;
+
+-- Code outside the list whose text mentions sec or a secured view
+INSERT @out (check_no, check_name, item, item_type, modify_date, def_chars, details)
+SELECT 3, N'3 other code that mentions sec', CONCAT(SCHEMA_NAME(o.schema_id), N'.', o.name), o.type_desc,
+       o.modify_date, LEN(t.txt),
+       CONCAT(CASE WHEN p.sec_pos > 0 THEN N'first match: ' + SUBSTRING(t.txt, p.sec_pos + 1, 40) + N' ' END,
+              CASE WHEN p.view_pos > 0 THEN N'mentions a _Secured name' END)
+FROM   @txt AS t
+JOIN   sys.objects AS o ON o.object_id = t.object_id
+CROSS  APPLY (SELECT PATINDEX(N'%[^a-zA-Z0-9_@#]sec.[a-zA-Z]%', t.txt) AS sec_pos,
+                     PATINDEX(N'%[_]Secured%', t.txt)                  AS view_pos) AS p
+WHERE  NOT EXISTS (SELECT 1 FROM @obj AS b WHERE b.object_id = t.object_id)
+  AND (p.sec_pos > 0 OR p.view_pos > 0);
+
+INSERT @out (check_no, check_name, item, item_type, modify_date, details)
+SELECT 4, N'4 database triggers and RLS policies', tr.name, N'DDL TRIGGER', tr.modify_date,
+       CASE WHEN tr.is_disabled = 1 THEN N'disabled' ELSE N'enabled' END
+FROM   sys.triggers AS tr
+WHERE  tr.parent_class = 0;
+
+INSERT @out (check_no, check_name, item, item_type, modify_date, details)
+SELECT 4, N'4 database triggers and RLS policies', CONCAT(SCHEMA_NAME(sp.schema_id), N'.', sp.name),
+       N'SECURITY POLICY', sp.modify_date, CASE WHEN sp.is_enabled = 1 THEN N'enabled' ELSE N'disabled' END
+FROM   sys.security_policies AS sp;
+
+-- Agent job steps. Returns names only, never the command text.
+DECLARE @job TABLE (job_name nvarchar(128), step_id int, step_name nvarchar(128), subsystem nvarchar(40));
+DECLARE @job_error nvarchar(400);
+BEGIN TRY
+    INSERT @job (job_name, step_id, step_name, subsystem)
+    EXEC sys.sp_executesql N'
+        SELECT j.name, s.step_id, s.step_name, s.subsystem
+        FROM   msdb.dbo.sysjobs AS j
+        JOIN   msdb.dbo.sysjobsteps AS s ON s.job_id = j.job_id
+        WHERE  N'' '' + s.command LIKE N''%[^a-zA-Z0-9_]sec.[a-zA-Z]%''
+           OR  s.command LIKE N''%[[]sec]%''
+           OR  s.command LIKE N''%[_]Secured%'';';
+END TRY
+BEGIN CATCH
+    SET @job_error = LEFT(ERROR_MESSAGE(), 400);
+END CATCH;
+
+INSERT @out (check_no, check_name, item, item_type, details)
+SELECT 5, N'5 Agent job steps that mention sec', j.job_name, j.subsystem, CONCAT(N'step ', j.step_id, N': ', j.step_name)
+FROM   @job AS j;
+IF @job_error IS NOT NULL
+    INSERT @out (check_no, check_name, item, details)
+    VALUES (5, N'5 Agent job steps that mention sec', N'COULD NOT CHECK', @job_error);
+
+-- Would the configuration export contain employee codes? Counts only.
+INSERT @out (check_no, check_name, item, item_type, details)
+SELECT 6, N'6 employee codes in sec.condition_value', v.attribute_code, N'attribute',
+       CONCAT(COUNT(*), N' values, of which ', COUNT(e.flex_user_code), N' equal an employee code')
+FROM   sec.condition_value AS v
+LEFT   JOIN sec.employee   AS e ON e.flex_user_code = v.[value]
+GROUP  BY v.attribute_code;
+
+-- Column names of the two ref tables whose rows will be exported
+INSERT @out (check_no, check_name, item, item_type, details)
+SELECT 7, N'7 columns of the ref tables to export', CONCAT(SCHEMA_NAME(o.schema_id), N'.', o.name), N'USER_TABLE',
+       STRING_AGG(CAST(c.name AS nvarchar(max)), N', ') WITHIN GROUP (ORDER BY c.column_id)
+FROM   sys.objects AS o
+JOIN   sys.columns AS c ON c.object_id = o.object_id
+WHERE  o.object_id IN (OBJECT_ID(N'ref.DimMappClient'), OBJECT_ID(N'ref.trx_type_rid'))
+GROUP  BY o.schema_id, o.name;
+
+-- Say so when a check finds nothing
+INSERT @out (check_no, check_name, item)
+SELECT x.check_no, x.check_name, N'nothing found'
+FROM  (VALUES (1, N'1 add to the list'), (2, N'2 names stored in sec.report'),
+              (3, N'3 other code that mentions sec'), (4, N'4 database triggers and RLS policies'),
+              (5, N'5 Agent job steps that mention sec'), (6, N'6 employee codes in sec.condition_value'),
+              (7, N'7 columns of the ref tables to export')) AS x (check_no, check_name)
+WHERE  NOT EXISTS (SELECT 1 FROM @out AS o WHERE o.check_no = x.check_no);
+
+INSERT @out (check_no, check_name, item, details)
+SELECT 0, N'0 info', DB_NAME(),
+       CONCAT(N'rows after this one: ', (SELECT COUNT(*) FROM @out),
+              N'; objects in the step 1 list: ', @base,
+              N'; run ', CONVERT(nvarchar(19), GETDATE(), 120));
+
+SELECT check_name, item, item_type, CONVERT(varchar(19), modify_date, 120) AS modify_date, def_chars, details
+FROM   @out
+ORDER  BY check_no, item_type, item, details;
