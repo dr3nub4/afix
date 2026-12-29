@@ -1,3 +1,7 @@
+save_as	tables_found	chars
+07_data_config.sql	18 of 18	1001494
+
+
 finding	table_name	rows_found	first_row_no
 rows exported	[ref].[DimMappClient]	2129	NULL
 rows exported	[ref].[trx_type_rid]	432	NULL
