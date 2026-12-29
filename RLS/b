@@ -1,0 +1,27 @@
+check_name	item	item_type	modify_date	def_chars	details
+0 info	DataHub	NULL	NULL	NULL	rows after this one: 25; objects in the step 1 list: 121; run 2026-12-29 10:01:07
+1 add to the list	rpt.vw_dim_map_client	VIEW	2026-11-09 12:54:25	1302	named in the text of sec.usp_refresh_customer_class
+2 names stored in sec.report	dbo.LoanInventoryView	base_object	NULL	NULL	RPT_LOANS; active; already in step 1
+2 names stored in sec.report	dbo.RoutingMonthly	base_object	NULL	NULL	RPT_ROUTING; active; DOES NOT EXIST
+2 names stored in sec.report	rpt.vw_activ_client_daily	base_object	NULL	NULL	RPT_CACT; active; already in step 1
+2 names stored in sec.report	rpt.vw_fact_daily_deposits	base_object	NULL	NULL	RPT_DEPOSITS; active; already in step 1
+2 names stored in sec.report	rpt.vw_fact_daily_trx	base_object	NULL	NULL	RPT_CTT; active; already in step 1
+2 names stored in sec.report	rpt.vw_retail_risk_vintage_indicators	base_object	NULL	NULL	RPT_RETAIL_RISK_VINTAGE_INDICATORS; active; already in step 1
+2 names stored in sec.report	rpt.vw_retail_risk_vintage_indicators_dashboard	base_object	NULL	NULL	RPT_RETAIL_RISK_VINTAGE_INDICATORS_DASHBOARD; active; already in step 1
+2 names stored in sec.report	rpt.vw_daily_active_clients_Secured	secured_object	NULL	NULL	RPT_CACT; active; already in step 1
+2 names stored in sec.report	rpt.vw_fact_daily_deposits_Secured	secured_object	NULL	NULL	RPT_DEPOSITS; active; already in step 1
+2 names stored in sec.report	rpt.vw_fact_daily_loans_Secured	secured_object	NULL	NULL	RPT_LOANS; active; already in step 1
+2 names stored in sec.report	rpt.vw_fact_daily_trx_Secured	secured_object	NULL	NULL	RPT_CTT; active; already in step 1
+2 names stored in sec.report	rpt.vw_retail_risk_vintage_indicators_dashboard_Secured	secured_object	NULL	NULL	RPT_RETAIL_RISK_VINTAGE_INDICATORS_DASHBOARD; active; already in step 1
+2 names stored in sec.report	rpt.vw_retail_risk_vintage_indicators_Secured	secured_object	NULL	NULL	RPT_RETAIL_RISK_VINTAGE_INDICATORS; active; already in step 1
+2 names stored in sec.report	rpt.vw_Routing_Secured	secured_object	NULL	NULL	RPT_ROUTING; active; already in step 1
+3 other code that mentions sec	tst.usp_rpt_trx_summary	SQL_STORED_PROCEDURE	2026-11-26 16:34:29	65644	first match: sec.fn_current_employee / sec.user_acces mentions a _Secured name
+4 database triggers and RLS policies	nothing found	NULL	NULL	NULL	NULL
+5 Agent job steps that mention sec	COULD NOT CHECK	NULL	NULL	NULL	The SELECT permission was denied on the object 'sysjobsteps', database 'msdb', schema 'dbo'.
+6 employee codes in sec.condition_value	DIVISION	attribute	NULL	NULL	61 values, of which 0 equal an employee code
+6 employee codes in sec.condition_value	FLAG	attribute	NULL	NULL	10 values, of which 0 equal an employee code
+6 employee codes in sec.condition_value	REGION	attribute	NULL	NULL	44 values, of which 0 equal an employee code
+6 employee codes in sec.condition_value	ROLE	attribute	NULL	NULL	34 values, of which 0 equal an employee code
+6 employee codes in sec.condition_value	SECTOR	attribute	NULL	NULL	28 values, of which 0 equal an employee code
+7 columns of the ref tables to export	ref.DimMappClient	USER_TABLE	NULL	NULL	ID, CBS_CUSTOMER_TYPE, CBS_CUSTOMER_TYPE_DESC, CBS_CUSTOMER_CATEGORY, CBS_CUSTOMER_CATEGORY_DESC, CBS_GROUP_SEGMENT_CODE, CBS_GROUP_SEGMENT_DESC, OBA_MAINCLIENT_TYPE_CODE, OBA_MAINCLIENT_TYPE, OBA_CLIENT_TYPE_CODE, OBA_CLIENT_TYPE, OBA_SUBCLIENT_TYPE_CODE, OBA_SUBCLIENT_TYPE, OBA_DETALIEDCLIENT_TYPE_CODE, OBA_DETALIEDCLIENT_TYPE, OBA_LINE_OF_BUSINESS_CODE, OBA_LINE_OF_BUSINESS, OTP_CLIENT_BASEL_SEGMENT_CODE, OTP_BASEL_SEGMENT_CODE, OTP_CLIENT_BASEL_SEGMENT, OTP_CLIENT_BUSINESS_SEGMENT_CODE, OTP_BUSINESS_SEGMENT_CODE, OTP_CLIENT_BUSINESS_SEGMENT, OTP_FINREP_SECTOR, OTP_LINE_OF_BUSINESS_CODE, OTP_LINE_OF_BUSINESS, OTP_LOCAL_LINE_OF_BUSINESS_CODE, OTP_LOCAL_LINE_OF_BUSINESS, OTP_MAIN_CLIENT_TYPE_CODE, OTP_MAIN_CLIENT_TYPE, OTP_REPORTING_CLIENT_TYPE_CODE, OTP_REPORTING_CLIENT_TYPE
+7 columns of the ref tables to export	ref.trx_type_rid	USER_TABLE	NULL	NULL	id, trx_type_code, trx_type, trx_subtype_code, trx_subtype, trx_detailed_type_code, trx_detailed_type, channel, module, trx_code_cbs, trx_desc_cbs, prod_code_cbs, prod_desc_cbs, additonal_code_cbs, additional_desc_cbs, fixed_additonal, client_activity, client_initiated, comm_flag, primary_client, detailed_description
