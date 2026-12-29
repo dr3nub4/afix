@@ -89,6 +89,7 @@ INSERT @list (object_name) VALUES
     (N'[tst].[routing_monthly]');
 
 DECLARE @nl nchar(1) = NCHAR(10);
+DECLARE @comma_nl nvarchar(2) = N',' + NCHAR(10);
 DECLARE @db_collation nvarchar(128) = CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128));
 
 DECLARE @t TABLE
@@ -143,7 +144,7 @@ SELECT t.object_id,
                                     ELSE N'' END
                              + CASE WHEN c.is_rowguidcol = 1 THEN N' ROWGUIDCOL' ELSE N'' END
                              + CASE WHEN c.is_nullable = 1 THEN N' NULL' ELSE N' NOT NULL' END
-                   END, N',' + @nl) WITHIN GROUP (ORDER BY c.column_id)
+                   END, @comma_nl) WITHIN GROUP (ORDER BY c.column_id)
           FROM   sys.columns AS c
           JOIN   sys.types   AS ty ON ty.user_type_id = c.user_type_id
           LEFT   JOIN sys.computed_columns AS cc ON cc.object_id = c.object_id AND cc.column_id = c.column_id
