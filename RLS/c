@@ -1,27 +1,22 @@
-save_as	tables_found	chars
-01_tables.sql	26 of 26	11252
-02_indexes_constraints.sql	26 of 26	19153
-08_external_tables.sql	41 of 41	65282
-
-
-finding	object_name	detail
-constraint disabled or not trusted	[rep].[fact_trx_add]	FK_fact_trx_add_fact_daily_trx
-constraint disabled or not trusted	[rep].[fact_trx_branch]	FK_fact_trx_branch_fact_daily_trx
-constraint disabled or not trusted	[rep].[fact_trx_card]	FK_fact_trx_card_fact_daily_trx
-constraint disabled or not trusted	[rep].[fact_trx_io]	FK_fact_trx_io_fact_daily_trx
-constraint disabled or not trusted	[sec].[actor_scope]	ck_as_global
-constraint disabled or not trusted	[sec].[actor_scope]	ck_as_mode
-constraint disabled or not trusted	[sec].[actor_scope]	ck_as_peer
-constraint disabled or not trusted	[sec].[actor_scope]	fk_as_attr
-constraint disabled or not trusted	[sec].[actor_scope]	fk_as_mset
-constraint disabled or not trusted	[sec].[condition]	ck_cond_op
-constraint disabled or not trusted	[sec].[condition]	fk_cond_attr
-constraint disabled or not trusted	[sec].[condition]	fk_cond_set
-constraint disabled or not trusted	[sec].[condition_set]	ck_cs_kind
-constraint disabled or not trusted	[sec].[customer_class_term]	ck_cct_op
-constraint disabled or not trusted	[sec].[customer_class_term]	fk_cct_class
-constraint disabled or not trusted	[sec].[customer_class_term]	fk_cct_column
-constraint disabled or not trusted	[sec].[predicate_type]	ck_pt_resolves
-constraint disabled or not trusted	[sec].[predicate_type]	fk_pt_column_role
-constraint disabled or not trusted	[sec].[report_column]	fk_rc_report
-constraint disabled or not trusted	[sec].[report_column]	fk_rc_role
+finding	table_name	rows_found	first_row_no
+rows exported	[ref].[DimMappClient]	2129	NULL
+rows exported	[ref].[trx_type_rid]	432	NULL
+rows exported	[sec].[access_rule]	464	NULL
+rows exported	[sec].[access_rule_clause]	150	NULL
+rows exported	[sec].[actor_scope]	8	NULL
+rows exported	[sec].[column_role]	3	NULL
+rows exported	[sec].[condition]	162	NULL
+rows exported	[sec].[condition_set]	65	NULL
+rows exported	[sec].[condition_value]	177	NULL
+rows exported	[sec].[customer_class]	9	NULL
+rows exported	[sec].[customer_class_term]	13	NULL
+rows exported	[sec].[customer_source_column]	5	NULL
+rows exported	[sec].[login_alias]	0	NULL
+rows exported	[sec].[predicate_type]	4	NULL
+rows exported	[sec].[report]	7	NULL
+rows exported	[sec].[report_column]	13	NULL
+rows exported	[sec].[trusted_caller]	4	NULL
+rows exported	[sec].[user_attribute_def]	8	NULL
+looks like an employee login	[sec].[trusted_caller]	3	1
+number of 9+ digits (customer or account?)	[ref].[trx_type_rid]	3	132
+password text	[ref].[trx_type_rid]	1	70
