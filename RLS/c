@@ -1,26 +1,28 @@
-save_as	tables_found	chars
-07_data_config.sql	18 of 18	1001494
+save_as	objects_found	chars
+09_permissions.sql	122 of 122	5991
 
-
-finding	table_name	rows_found	first_row_no
-rows exported	[ref].[DimMappClient]	2129	NULL
-rows exported	[ref].[trx_type_rid]	432	NULL
-rows exported	[sec].[access_rule]	464	NULL
-rows exported	[sec].[access_rule_clause]	150	NULL
-rows exported	[sec].[actor_scope]	8	NULL
-rows exported	[sec].[column_role]	3	NULL
-rows exported	[sec].[condition]	162	NULL
-rows exported	[sec].[condition_set]	65	NULL
-rows exported	[sec].[condition_value]	177	NULL
-rows exported	[sec].[customer_class]	9	NULL
-rows exported	[sec].[customer_class_term]	13	NULL
-rows exported	[sec].[customer_source_column]	5	NULL
-rows exported	[sec].[login_alias]	0	NULL
-rows exported	[sec].[predicate_type]	4	NULL
-rows exported	[sec].[report]	7	NULL
-rows exported	[sec].[report_column]	13	NULL
-rows exported	[sec].[trusted_caller]	4	NULL
-rows exported	[sec].[user_attribute_def]	8	NULL
-looks like an employee login	[sec].[trusted_caller]	3	1
-number of 9+ digits (customer or account?)	[ref].[trx_type_rid]	3	132
-password text	[ref].[trx_type_rid]	1	70
+finding	detail
+statements in [DATABASE_SETTINGS]	1
+statements in [MODULE_SECURITY]	1
+statements in [OWNERSHIP]	6
+statements in [PERMISSIONS_DATABASE]	13
+statements in [PERMISSIONS_OBJECT]	15
+statements in [PERMISSIONS_OTHER]	0
+statements in [PERMISSIONS_SCHEMA]	5
+statements in [ROLE_MEMBERS]	9
+statements in [ROLES]	3
+statements in [USERS]	11
+object permissions on objects outside the 122, not exported	18
+people masked as <EMPLOYEE_n>	4
+users with CONNECT only, not listed	6
+public or guest has a permission in scope	GRANT VIEW ANY COLUMN ENCRYPTION KEY DEFINITION TO [public]; 
+public or guest has a permission in scope	GRANT VIEW ANY COLUMN MASTER KEY DEFINITION TO [public]; 
+database owner login: is this a person?	OTPBANK\BJT00313
+name kept as it is: is this a person?	db_monitor  (SQL_USER)
+name kept as it is: is this a person?	db_reader  (SQL_USER)
+name kept as it is: is this a person?	Interim  (SQL_USER)
+name kept as it is: is this a person?	OTPBANK\BJT00327  (WINDOWS_USER)
+name kept as it is: is this a person?	OTPBANK\BJT00328  (WINDOWS_USER)
+name kept as it is: is this a person?	OTPBANK\Finance_BI  (WINDOWS_GROUP)
+name kept as it is: is this a person?	OTPBANK\IT Development  (WINDOWS_GROUP)
+name kept as it is: is this a person?	powerbi  (SQL_USER)
