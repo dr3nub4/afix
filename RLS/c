@@ -1,10 +1,27 @@
-save_as	objects_found	chars
-03_functions.sql	14 of 14	22646
-04_procedures.sql	11 of 11	34906
-05_views.sql	18 of 18	86886
-06_report_procedures.sql	12 of 12	422372
+save_as	tables_found	chars
+01_tables.sql	26 of 26	11252
+02_indexes_constraints.sql	26 of 26	19153
+08_external_tables.sql	41 of 41	65282
 
-finding	object_name	line_no
-quoted number of 6+ digits (customer?)	[rep].[usp_rpt_deposits_inventory]	58
-quoted number of 6+ digits (customer?)	[rep].[usp_rpt_trx_detailed]	283
-quoted number of 6+ digits (customer?)	[tst].[usp_rpt_trx_detailed]	280
+
+finding	object_name	detail
+constraint disabled or not trusted	[rep].[fact_trx_add]	FK_fact_trx_add_fact_daily_trx
+constraint disabled or not trusted	[rep].[fact_trx_branch]	FK_fact_trx_branch_fact_daily_trx
+constraint disabled or not trusted	[rep].[fact_trx_card]	FK_fact_trx_card_fact_daily_trx
+constraint disabled or not trusted	[rep].[fact_trx_io]	FK_fact_trx_io_fact_daily_trx
+constraint disabled or not trusted	[sec].[actor_scope]	ck_as_global
+constraint disabled or not trusted	[sec].[actor_scope]	ck_as_mode
+constraint disabled or not trusted	[sec].[actor_scope]	ck_as_peer
+constraint disabled or not trusted	[sec].[actor_scope]	fk_as_attr
+constraint disabled or not trusted	[sec].[actor_scope]	fk_as_mset
+constraint disabled or not trusted	[sec].[condition]	ck_cond_op
+constraint disabled or not trusted	[sec].[condition]	fk_cond_attr
+constraint disabled or not trusted	[sec].[condition]	fk_cond_set
+constraint disabled or not trusted	[sec].[condition_set]	ck_cs_kind
+constraint disabled or not trusted	[sec].[customer_class_term]	ck_cct_op
+constraint disabled or not trusted	[sec].[customer_class_term]	fk_cct_class
+constraint disabled or not trusted	[sec].[customer_class_term]	fk_cct_column
+constraint disabled or not trusted	[sec].[predicate_type]	ck_pt_resolves
+constraint disabled or not trusted	[sec].[predicate_type]	fk_pt_column_role
+constraint disabled or not trusted	[sec].[report_column]	fk_rc_report
+constraint disabled or not trusted	[sec].[report_column]	fk_rc_role
