@@ -23,6 +23,7 @@ BEGIN
 END;
 
 DECLARE @nl nchar(1) = NCHAR(10);
+DECLARE @comma_nl nvarchar(2) = N',' + NCHAR(10);
 
 /*-- Tables in the order the INSERTs must run (parents first) ------------------*/
 DECLARE @tab TABLE (tab_no int NOT NULL PRIMARY KEY, tab nvarchar(300) NOT NULL, cols nvarchar(max) NOT NULL);
@@ -277,7 +278,7 @@ JOIN   sys.objects AS o ON o.object_id = OBJECT_ID(t.tab)
 OUTER  APPLY (SELECT SUM(c.cnt) AS row_cnt, STRING_AGG(c.stmt, N'') WITHIN GROUP (ORDER BY c.chunk) AS txt
               FROM  (SELECT (r.rn - 1) / 500 AS chunk, COUNT(*) AS cnt,
                             CAST(N'INSERT INTO ' AS nvarchar(max)) + t.tab + N' (' + t.cols + N') VALUES' + @nl
-                            + STRING_AGG(r.vals, N',' + @nl) WITHIN GROUP (ORDER BY r.rn) + N';' + @nl + N'GO' + @nl AS stmt
+                            + STRING_AGG(r.vals, @comma_nl) WITHIN GROUP (ORDER BY r.rn) + N';' + @nl + N'GO' + @nl AS stmt
                      FROM   @r AS r
                      WHERE  r.tab_no = t.tab_no
                      GROUP  BY (r.rn - 1) / 500) AS c) AS x
